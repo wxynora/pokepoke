@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <group android:translateX="24" android:translateY="24">
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha=".62"
+            android:strokeWidth=".8"
+            android:pathData="M0.00 -17.50L0.08 -17.23L0.17 -16.95L0.25 -16.68L0.33 -16.41L0.42 -16.14L0.51 -15.87L0.60 -15.60L0.69 -15.33M12.78 -1.44L13.04 -1.34L13.30 -1.23L13.57 -1.12L13.83 -1.02L14.10 -0.92L14.37 -0.82L14.64 -0.72L14.90 -0.63L15.17 -0.53L15.44 -0.44L15.71 -0.35L15.98 -0.26L16.26 -0.17L16.53 -0.09L16.80 -0.00L16.53 0.09L16.26 0.17L15.98 0.26L15.71 0.35L15.44 0.44L15.17 0.53L14.90 0.63L14.64 0.72L14.37 0.82L14.10 0.92L13.83 1.02L13.57 1.12L13.30 1.23L13.04 1.34L12.78 1.44L12.51 1.56L12.25 1.67L11.99 1.79L11.73 1.91L11.48 2.03M0.51 15.87L0.42 16.14L0.33 16.41L0.25 16.68L0.17 16.95L0.08 17.23L0.00 17.50L-0.08 17.23L-0.17 16.95L-0.25 16.68L-0.33 16.41L-0.42 16.14L-0.51 15.87L-0.60 15.60L-0.69 15.33L-0.78 15.06L-0.88 14.79L-0.97 14.52L-1.07 14.25M-14.90 0.63L-15.17 0.53L-15.44 0.44L-15.71 0.35L-15.98 0.26L-16.26 0.17L-16.53 0.09L-16.80 0.00L-16.53 -0.09L-16.26 -0.17L-15.98 -0.26L-15.71 -0.35L-15.44 -0.44L-15.17 -0.53L-14.90 -0.63L-14.64 -0.72L-14.37 -0.82M-0.69 -15.33L-0.60 -15.60L-0.51 -15.87L-0.42 -16.14L-0.33 -16.41L-0.25 -16.68L-0.17 -16.95L-0.08 -17.23L0.00 -17.50"/>
+        <group
+            android:translateX="-16.6"
+            android:translateY="-16.6"
+            android:scaleX=".52"
+            android:scaleY=".52">
+            <!-- index finger and thumb closing on one spot -->
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="7"
+                android:strokeLineCap="round"
+                android:pathData="M10 22C20 15 32 15 39.5 26"/>
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="7"
+                android:strokeLineCap="round"
+                android:pathData="M12 46C22 50 33 47 39.5 37"/>
+            <!-- squeeze marks -->
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="1.6"
+                android:strokeLineCap="round"
+                android:pathData="M48 25l5 -3M49.5 31.5h6M48 38l5 3"/>
+        </group>
+    </group>
+</vector>

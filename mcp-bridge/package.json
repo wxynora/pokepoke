@@ -1,0 +1,35 @@
+{
+  "name": "pokepoke-mcp-bridge",
+  "version": "0.1.0",
+  "description": "Reference MCP bridge between AI clients and the pokepoke app. Runs on Node or Cloudflare Workers; self-hosted, nothing is hosted for you.",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "type": "module",
+  "bin": {
+    "pokepoke-bridge": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test dist/test/room.test.js dist/test/e2e.test.js",
+    "test:worker": "tsc -p . && tsc -p worker/tsconfig.json && node scripts/test-worker.mjs",
+    "start": "node dist/src/cli.js",
+    "dev:worker": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "termux": "sh scripts/termux.sh"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.0",
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "wrangler": "^4.169.1"
+  }
+}

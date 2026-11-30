@@ -1,0 +1,28 @@
+# Generate the Xcode project with XcodeGen:  cd ios/App && xcodegen
+name: PokepokeDemo
+options:
+  bundleIdPrefix: app.pokepoke
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  PokepokeKit:
+    path: ..
+targets:
+  PokepokeDemo:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: PokepokeKit
+        product: PokepokeUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.pokepoke.demo
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: pokepoke
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 选一张照片作为触摸的画面
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        SWIFT_VERSION: "5.0"

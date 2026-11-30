@@ -1,0 +1,3 @@
+# Pairing token for the bridge: any long random string (for example from a password manager).
+# The phone and your AI client both use it. The Deploy to Cloudflare flow asks for it.
+POKEPOKE_TOKEN=

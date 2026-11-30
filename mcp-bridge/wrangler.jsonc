@@ -1,0 +1,19 @@
+{
+  // pokepoke MCP bridge on Cloudflare Workers (free plan is enough).
+  // Deploy: npx wrangler deploy   ·   set the pairing token: npx wrangler secret put POKEPOKE_TOKEN
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pokepoke-bridge",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "BridgeRoom" }]
+  },
+  // SQLite-backed Durable Objects are available on the free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BridgeRoom"] }],
+  "vars": {
+    "POKEPOKE_TTL": "600",
+    "POKEPOKE_WAIT": "45"
+  },
+  "observability": { "enabled": true }
+}

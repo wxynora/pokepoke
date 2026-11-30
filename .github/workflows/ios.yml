@@ -1,0 +1,36 @@
+name: iOS
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Test PokepokeKit
+        working-directory: ios
+        run: swift test
+      - name: Build PokepokeUI for iOS
+        working-directory: ios
+        run: |
+          xcodebuild build -scheme PokepokeKit-Package \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO | tail -40
+          test ${PIPESTATUS[0]} -eq 0
+      - name: Build demo app (unsigned)
+        working-directory: ios/App
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcodebuild build -project PokepokeDemo.xcodeproj -scheme PokepokeDemo \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tail -40
+          test ${PIPESTATUS[0]} -eq 0
