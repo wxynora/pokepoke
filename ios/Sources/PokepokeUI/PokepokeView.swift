@@ -34,6 +34,12 @@ public struct PokepokeView: View {
 
     public init() {}
 
+    /// A request (or its retry line) is waiting to be shown. It belongs on the touch page, not over the conversation.
+    private var showRequest: Bool {
+        guard let request = chat.touchRequest, !editing, store.imageData != nil, regionNames.contains(request.region) else { return false }
+        return !chat.touchRequestSeen || chat.touchRequestMissed
+    }
+
     private var regionNames: [String] {
         var seen = Set<String>()
         return store.regions.map(\.name).filter { seen.insert($0).inserted }
@@ -61,8 +67,7 @@ public struct PokepokeView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
-                if let request = chat.touchRequest, !editing, store.imageData != nil, regionNames.contains(request.region),
-                   !chat.touchRequestSeen || chat.touchRequestMissed {
+                if let request = chat.touchRequest, showRequest, !talking {
                     TouchRequestWindow(
                         message: chat.touchRequestMissed ? request.retryReply : request.message(chat.settings.effectiveNames),
                         button: chat.touchRequestMissed ? "好嘛" : "知道了"
@@ -83,6 +88,8 @@ public struct PokepokeView: View {
         // The character can ask to be kissed / touched only on regions painted on this photo.
         .onAppear { chat.regions = regionNames }
         .onChange(of: regionNames) { names in chat.regions = names }
+        // Leave the conversation first, then the window shows over the photo.
+        .onChange(of: showRequest) { show in if show { withAnimation(.easeOut(duration: 0.2)) { talking = false } } }
         .sheet(isPresented: Binding(get: { cropImage != nil }, set: { if !$0 { cropImage = nil } })) {
             if let cropImage {
                 ImageCropView(image: cropImage, onCancel: { self.cropImage = nil }) { data in

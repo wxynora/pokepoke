@@ -924,9 +924,11 @@ fun TouchPage(
         }
         }
         val request = chat.touchRequest
-        if (request != null && mode == PanelMode.TOUCH && bitmap != null && request.region in regionNames &&
+        val showRequest = request != null && mode == PanelMode.TOUCH && bitmap != null && request.region in regionNames &&
             (!chat.touchRequestSeen || chat.touchRequestMissed)
-        ) {
+        // The request belongs on the touch page: leave the conversation first, then show the window over the photo.
+        LaunchedEffect(showRequest) { if (showRequest) talking = false }
+        if (showRequest && request != null && !talking) {
             TouchRequestWindow(
                 message = if (chat.touchRequestMissed) request.retryReply else request.message(names),
                 button = if (chat.touchRequestMissed) "好嘛" else "知道了",
