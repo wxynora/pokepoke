@@ -27,13 +27,20 @@ data class TouchRequest(
 
     fun message(names: Names): String = "${names.character}想让你${action.verb}TA的$region"
 
-    /** True when [actions] include the asked kind of contact on the asked region. */
-    fun isFulfilledBy(actions: List<TouchAction>): Boolean = actions.any { a ->
-        (a.from == region || a.to == region) && when (action) {
-            Action.KISS -> a.gesture == TouchGesture.KISS
-            Action.TOUCH -> a.gesture != TouchGesture.KISS
+    /**
+     * Same rule as SumiTalk: only the hand or pinch counts; a kiss must land on the region, a touch is any non-kiss
+     * contact that starts or ends there.
+     */
+    fun matches(a: TouchAction): Boolean {
+        if (a.tool != TouchTool.HAND && a.tool != TouchTool.PINCH) return false
+        return when (action) {
+            Action.KISS -> a.gesture == TouchGesture.KISS && a.from == region
+            Action.TOUCH -> a.gesture != TouchGesture.KISS && (a.from == region || a.to == region)
         }
     }
+
+    /** True when [actions] include a contact that [matches]. */
+    fun isFulfilledBy(actions: List<TouchAction>): Boolean = actions.any(::matches)
 
     companion object {
         const val DEFAULT_RETRY = "不是这里啦……"

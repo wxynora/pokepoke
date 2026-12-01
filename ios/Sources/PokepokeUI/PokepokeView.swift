@@ -266,7 +266,11 @@ public struct PokepokeView: View {
         }
         if skinMarks.count > 24 { skinMarks.removeFirst(skinMarks.count - 24) }
         if particles.count > 24 { particles.removeFirst(particles.count - 24) }
-        pending.append(action)
+        switch chat.attemptTouchRequest([action]) {
+        case .answered: withAnimation(.easeOut(duration: 0.2)) { talking = true }  // sent right away; show the reply
+        case .missed: break  // the retry window shows; nothing is queued
+        case .none: pending.append(action)
+        }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { ripple = (touch.end, (ripple?.1 ?? 0) + 1) }
         effectTick += 1
     }

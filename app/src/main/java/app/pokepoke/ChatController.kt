@@ -144,6 +144,25 @@ class ChatController(
         touchRequestMissed = false
     }
 
+    enum class RequestAttempt { NONE, ANSWERED, MISSED }
+
+    /**
+     * While a request is open (and its window dismissed), every touch is checked at once, as in SumiTalk: the first
+     * matching contact is sent on its own, answering the request; a wrong one shows the character's retry line.
+     * Returns NONE when there is no open request, so the touch is queued as usual.
+     */
+    fun attemptTouchRequest(actions: List<TouchAction>): RequestAttempt {
+        val request = touchRequest ?: return RequestAttempt.NONE
+        if (!touchRequestSeen || actions.isEmpty()) return RequestAttempt.NONE
+        val match = actions.firstOrNull(request::matches)
+        if (match == null) {
+            touchRequestMissed = true
+            return RequestAttempt.MISSED
+        }
+        sendTouch(listOf(match))
+        return RequestAttempt.ANSWERED
+    }
+
     /** Checks a send against the open request: returns its id when answered (and closes it), or flags a miss. */
     private fun answerTouchRequest(actions: List<TouchAction>): String? {
         val request = touchRequest ?: return null

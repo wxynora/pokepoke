@@ -135,6 +135,21 @@ public final class ChatModel: ObservableObject {
         touchRequestMissed = false
     }
 
+    public enum RequestAttempt { case none, answered, missed }
+
+    /// While a request is open (and its window dismissed), every touch is checked at once, as in SumiTalk: the first
+    /// matching contact is sent on its own, answering the request; a wrong one shows the character's retry line.
+    /// Returns `.none` when there is no open request, so the touch is queued as usual.
+    public func attemptTouchRequest(_ actions: [TouchAction]) -> RequestAttempt {
+        guard let request = touchRequest, touchRequestSeen, !actions.isEmpty else { return .none }
+        guard let match = actions.first(where: request.matches) else {
+            touchRequestMissed = true
+            return .missed
+        }
+        sendTouch([match])
+        return .answered
+    }
+
     /// Checks a send against the open request: returns its id when answered (and closes it), or flags a miss.
     private func answerTouchRequest(_ actions: [TouchAction]) -> String? {
         guard let request = touchRequest else { return nil }

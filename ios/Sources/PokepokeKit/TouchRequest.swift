@@ -32,12 +32,18 @@ public struct TouchRequest: Hashable, Codable, Sendable {
 
     public func message(_ names: Names) -> String { "\(names.character)想让你\(action.verb)TA的\(region)" }
 
-    /// True when `actions` include the asked kind of contact on the asked region.
-    public func isFulfilled(by actions: [TouchAction]) -> Bool {
-        actions.contains { a in
-            (a.from == region || a.to == region) && (action == .kiss ? a.gesture == .kiss : a.gesture != .kiss)
+    /// Same rule as SumiTalk: only the hand or pinch counts; a kiss must land on the region, a touch is any non-kiss
+    /// contact that starts or ends there.
+    public func matches(_ a: TouchAction) -> Bool {
+        guard a.tool == .hand || a.tool == .pinch else { return false }
+        switch action {
+        case .kiss: return a.gesture == .kiss && a.from == region
+        case .touch: return a.gesture != .kiss && (a.from == region || a.to == region)
         }
     }
+
+    /// True when `actions` include a contact that `matches`.
+    public func isFulfilled(by actions: [TouchAction]) -> Bool { actions.contains(where: matches) }
 
     /// `{request_id?, region, action: "kiss"|"touch", retry_reply?}` from a backend event or bridge notice.
     public init?(json: [String: Any]) {

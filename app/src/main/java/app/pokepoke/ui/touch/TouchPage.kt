@@ -317,7 +317,14 @@ fun TouchPage(
     }
 
     fun accept(actions: List<TouchAction>) {
-        if (actions.isNotEmpty()) pending = pending + actions
+        if (actions.isEmpty()) return
+        when (chat.attemptTouchRequest(actions)) {
+            // Answered: sent right away; open the conversation for the reply.
+            ChatController.RequestAttempt.ANSWERED -> { fingers = emptyList(); talking = true }
+            // Wrong place or way: the retry window shows; nothing is queued.
+            ChatController.RequestAttempt.MISSED -> Unit
+            ChatController.RequestAttempt.NONE -> pending = pending + actions
+        }
     }
 
     val latestAccept by rememberUpdatedState(::accept)
