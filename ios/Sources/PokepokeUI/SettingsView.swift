@@ -50,6 +50,15 @@ public struct SettingsView: View {
                 } header: { Text("聊天记录") }
             }
             .navigationTitle("设置")
+            .scrollContentBackground(.hidden)
+            .background(
+                LinearGradient(colors: [Color(red: 0.16, green: 0.09, blue: 0.16), Color(red: 0.08, green: 0.05, blue: 0.11)], startPoint: .top, endPoint: .bottom)
+                    .overlay(RadialGradient(colors: [Glass.accent.opacity(0.18), .clear], center: .topTrailing, startRadius: 0, endRadius: 420))
+                    .ignoresSafeArea()
+            )
+            .listRowBackground(Glass.wash)
+            .listRowSeparator(.hidden)
+            .tint(Glass.accent)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { commit(); dismiss() } } }
             .onAppear {
                 apiKey = chat.apiKey
@@ -99,6 +108,11 @@ public struct SettingsView: View {
                     warning("这是明文 http 地址，配对 Token 会不加密地传过去，建议换成 https。")
                 }
                 SecureField("配对 Token（启动桥接时打印的 Token）", text: $mcpToken)
+                HStack(spacing: 12) {
+                    Toggle("Claude", isOn: wakeBinding("claude"))
+                    Toggle("ChatGPT", isOn: wakeBinding("gpt"))
+                }
+                .tint(Glass.accent)
             }
             if chat.settings.mode != .offline {
                 Button {
@@ -130,6 +144,16 @@ public struct SettingsView: View {
         case .mcpBridge:
             "桥接是项目里的 mcp-bridge，是一个独立的小程序，没有任何官方托管。用 claude.ai / ChatGPT 时，部署到你自己的 Cloudflare，这里填部署后的网址（不带 /mcp）；桥接跑在局域网电脑上时填那台电脑的地址。Token 填桥接打印或部署时设的配对 Token。然后在 AI 客户端里接上这个 MCP，对它说「来 pokepoke 陪我」。步骤见项目里的 docs/mcp-bridge.md。"
         }
+    }
+
+    private func wakeBinding(_ target: String) -> Binding<Bool> {
+        Binding(
+            get: { chat.settings.mcpWakeTargets.contains(target) },
+            set: { enabled in
+                if enabled, !chat.settings.mcpWakeTargets.contains(target) { chat.settings.mcpWakeTargets.append(target) }
+                if !enabled { chat.settings.mcpWakeTargets.removeAll { $0 == target } }
+            }
+        )
     }
 
     private func warning(_ text: String) -> some View {

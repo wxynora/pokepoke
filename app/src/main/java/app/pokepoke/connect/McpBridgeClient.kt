@@ -28,6 +28,7 @@ sealed interface BridgeNotice {
     data class Reply(override val id: Int, val text: String) : BridgeNotice
     data class Expired(override val id: Int, val seq: Int) : BridgeNotice
     data class Delivered(override val id: Int, val seq: Int) : BridgeNotice
+    data class TouchRequested(override val id: Int, val request: app.pokepoke.core.TouchRequest) : BridgeNotice
 }
 
 data class BridgeAccepted(val seq: Int, val state: BridgeState)
@@ -39,7 +40,15 @@ data class BridgeAccepted(val seq: Int, val state: BridgeState)
  */
 class McpBridgeClient(private val baseUrl: String, private val token: String) {
 
-    suspend fun send(requestId: String, message: String, text: String?, touches: JSONArray, sentAt: Long): BridgeAccepted =
+    suspend fun send(
+        requestId: String,
+        message: String,
+        text: String?,
+        touches: JSONArray,
+        sentAt: Long,
+        regions: List<String> = emptyList(),
+        fulfillsRequestId: String? = null,
+    ): BridgeAccepted =
         withContext(Dispatchers.IO) {
             val body = JSONObject()
                 .put("request_id", requestId)
@@ -47,6 +56,8 @@ class McpBridgeClient(private val baseUrl: String, private val token: String) {
                 .put("text", text ?: JSONObject.NULL)
                 .put("touches", touches)
                 .put("sent_at", sentAt)
+                .put("regions", JSONArray(regions))
+                .put("fulfills_request_id", fulfillsRequestId ?: JSONObject.NULL)
             accepted(post("app/events", body))
         }
 
@@ -96,6 +107,10 @@ class McpBridgeClient(private val baseUrl: String, private val token: String) {
                                         "expired" -> json.optInt("id").takeIf { it > last }?.let { id ->
                                             last = id
                                             onNotice(BridgeNotice.Expired(id, json.optInt("seq")))
+                                        }
+                                        "touch_request" -> json.optInt("id").takeIf { it > last }?.let { id ->
+                                            last = id
+                                            parseTouchRequest(json)?.let { onNotice(BridgeNotice.TouchRequested(id, it)) }
                                         }
                                         "delivered" -> json.optInt("id").takeIf { it > last }?.let { id ->
                                             last = id

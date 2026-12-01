@@ -57,6 +57,10 @@ data class TurnPayload(
     val sentAtMillis: Long,
     val names: Names,
     val items: List<TurnItem>,
+    /** Names of the regions painted on the current photo: the places the character may ask to be touched. */
+    val regions: List<String> = emptyList(),
+    /** Set when this send answers the character's touch request. */
+    val fulfillsRequestId: String? = null,
 ) {
     val message: String
         get() = items.joinToString("\n") { item ->
@@ -81,6 +85,8 @@ data class TurnPayload(
             sessionId: String,
             sentAtMillis: Long,
             names: Names,
+            regions: List<String> = emptyList(),
+            fulfillsRequestId: String? = null,
         ): TurnPayload {
             val start = deliveredUpTo?.let { id -> entries.indexOfFirst { it.id == id } + 1 } ?: 0
             val items = entries.drop(start.coerceAtLeast(0)).flatMap { entry ->
@@ -97,12 +103,12 @@ data class TurnPayload(
                     else -> emptyList()
                 }
             }
-            return TurnPayload(requestId, sessionId, sentAtMillis, names, items)
+            return TurnPayload(requestId, sessionId, sentAtMillis, names, items, regions, fulfillsRequestId)
         }
     }
 }
 
-fun buildSystemPrompt(persona: Persona): String {
+fun buildSystemPrompt(persona: Persona, regions: List<String> = emptyList()): String {
     val n = persona.names
     val base = persona.prompt.trim().ifEmpty { "你是${n.character}，正在和${n.user}聊天。" }
     return """
@@ -112,7 +118,7 @@ fun buildSystemPrompt(persona: Persona): String {
         |以「【触碰】」开头的消息是${n.user}刚刚做的动作，按动作发生在你身上来回应：说出你的感受和反应，不要复述动作本身。
         |其他消息是${n.user}打字说的话。
         |用口语、简短地回复，像发消息一样。每一行会显示成一个单独的气泡，一次回复一到四行。不要用 Markdown，不要写旁白括号以外的说明。
-        """.trimMargin()
+        """.trimMargin() + touchRequestInstructions(n, regions).let { if (it.isEmpty()) "" else "\n$it" }
 }
 
 /**
@@ -142,4 +148,5 @@ fun buildTurns(entries: List<ChatEntry>, maxEntries: Int = 60, maxChars: Int = 1
 }
 
 /** Splits a reply into chat bubbles: one per non-empty line. */
-fun bubbleTexts(text: String): List<String> = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+fun bubbleTexts(text: String): List<String> =
+    text.lines().map { it.trim() }.filter { it.isNotEmpty() && !isTouchRequestLine(it) }

@@ -173,6 +173,7 @@ npx .
 | `poke_converse(reply?, ack_seq?, wait_sec?)` | 把 `reply` 显示到手机（每行一个气泡），然后等对方下一次触碰或消息。返回 `events` / `waiting` / `superseded` |
 | `poke_pull(ack_seq?)` | 不等待，立刻取回新的动作和消息 |
 | `poke_reply(reply, ack_seq?)` | 只把话显示到手机，不等待 |
+| `poke_request_touch(region, action, retry_reply)` | 在手机上弹出「TA 想让你亲亲 / 摸摸 TA 的<部位>」。`region` 要从事件里的 `regions` 选，`action` 是 `kiss` 或 `touch`；对方照做后那次事件带 `fulfills_request_id`，做错了手机显示 `retry_reply` |
 
 每次调用带上 `ack_seq` = 上次结果里的 `last_seq`；没确认的事件会在下次调用时重发。两个 `poke_converse` 同时在等时，旧的立刻返回 `superseded`，同一个动作只会被收到一次。
 
@@ -181,9 +182,9 @@ npx .
 都需要 `Authorization: Bearer <Token>`（或 `?key=<Token>`）：
 
 - `GET /app/ping` → `{ok, protocol, state, last_seq}`
-- `POST /app/events` `{request_id, message, text, touches, sent_at}` → `{seq, event_id, waiter_status}`（同一个 `request_id` 返回同一个事件）
+- `POST /app/events` `{request_id, message, text, touches, sent_at, regions, fulfills_request_id}` → `{seq, event_id, waiter_status}`（同一个 `request_id` 返回同一个事件）
 - `POST /app/resend` `{seq}`：把过期事件按现在的时间重发
-- `GET /app/stream?after=<通知 id>`（SSE）：`state`、`reply`、`expired`、`delivered`，每 15 秒一行心跳
+- `GET /app/stream?after=<通知 id>`（SSE）：`state`、`reply`、`expired`、`delivered`、`touch_request`，每 15 秒一行心跳
 
 ## 开发
 

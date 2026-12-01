@@ -37,7 +37,7 @@ test("an AI client hangs on poke_converse, the phone's touch wakes it, and its r
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: auth } }));
     const tools = await client.listTools();
-    assert.deepEqual(tools.tools.map((t) => t.name).sort(), ["poke_converse", "poke_pull", "poke_reply"]);
+    assert.deepEqual(tools.tools.map((t) => t.name).sort(), ["poke_converse", "poke_pull", "poke_reply", "poke_request_touch"]);
 
     // The phone listens to its stream.
     const stream = await fetch(`${base}/app/stream?after=0`, { headers: auth });
@@ -101,7 +101,7 @@ test("an MCP client that can't set headers connects with ?key= in the URL", asyn
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp?key=${TOKEN}`)));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 3);
+    assert.equal(tools.tools.length, 4);
     await assert.rejects(
       new Client({ name: "bad", version: "0" }).connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp?key=wrong`))),
     );

@@ -87,14 +87,14 @@ private func drawJelly(
     squeeze: CGFloat
 ) {
     guard let anchor, let finger, strength > 0, bounds.width > 0, bounds.height > 0 else {
-        context.draw(image, in: CGRect(x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height))
+        context.draw(image, in: CGRect(x: CGFloat(bounds.left), y: CGFloat(bounds.top), width: CGFloat(bounds.width), height: CGFloat(bounds.height)))
         return
     }
     let columns = 18
     let rows = max(10, Int(CGFloat(columns) * CGFloat(bounds.height / bounds.width)))
     let radius = max(80, min(size.width, size.height) * 0.24)
     func vertex(_ i: Int, _ j: Int) -> CGPoint {
-        CGPoint(x: bounds.left + CGFloat(i) / CGFloat(columns) * CGFloat(bounds.width), y: bounds.top + CGFloat(j) / CGFloat(rows) * CGFloat(bounds.height))
+        CGPoint(x: CGFloat(bounds.left) + CGFloat(i) / CGFloat(columns) * CGFloat(bounds.width), y: CGFloat(bounds.top) + CGFloat(j) / CGFloat(rows) * CGFloat(bounds.height))
     }
     func displaced(_ point: CGPoint) -> CGPoint {
         let dx = point.x - anchor.x, dy = point.y - anchor.y
@@ -113,8 +113,8 @@ private func drawJelly(
         for i in 0..<columns {
             let s00 = vertex(i, j), s10 = vertex(i + 1, j), s01 = vertex(i, j + 1), s11 = vertex(i + 1, j + 1)
             let d00 = displaced(s00), d10 = displaced(s10), d01 = displaced(s01), d11 = displaced(s11)
-            drawTriangle(context: &context, image: image, source: [s00, s10, s11], destination: [d00, d10, d11], bounds: CGRect(x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height))
-            drawTriangle(context: &context, image: image, source: [s00, s11, s01], destination: [d00, d11, d01], bounds: CGRect(x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height))
+            drawTriangle(context: &context, image: image, source: [s00, s10, s11], destination: [d00, d10, d11], bounds: CGRect(x: CGFloat(bounds.left), y: CGFloat(bounds.top), width: CGFloat(bounds.width), height: CGFloat(bounds.height)))
+            drawTriangle(context: &context, image: image, source: [s00, s11, s01], destination: [d00, d11, d01], bounds: CGRect(x: CGFloat(bounds.left), y: CGFloat(bounds.top), width: CGFloat(bounds.width), height: CGFloat(bounds.height)))
         }
     }
 }
@@ -174,15 +174,15 @@ struct TouchEffectsOverlay: View {
                 let center = bounds.screenPoint(Point(Double(p.x), Double(p.y)))
                 let radius = CGFloat(17 + 5 * mark.strength)
                 let rect = CGRect(x: center.x - radius, y: center.y - radius * 0.75, width: radius * 2, height: radius * 1.5)
-                context.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [Color(red: 0.78, green: 0.12, blue: 0.25).opacity(0.42 * alpha), Color.clear]), center: center, startRadius: 0, endRadius: radius))
+                context.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [Color(red: 0.78, green: 0.12, blue: 0.25).opacity(Double(0.42 * alpha)), Color.clear]), center: center, startRadius: 0, endRadius: radius))
             } else {
                 var path = Path()
                 for (index, point) in mark.points.enumerated() {
                     let screen = bounds.screenPoint(Point(Double(point.x), Double(point.y)))
                     if index == 0 { path.move(to: screen) } else { path.addLine(to: screen) }
                 }
-                context.stroke(path, with: .color(Color(red: 0.65, green: 0.03, blue: 0.15).opacity(0.58 * alpha)), style: StrokeStyle(lineWidth: CGFloat(4 + 2 * mark.strength), lineCap: .round, lineJoin: .round))
-                context.stroke(path, with: .color(Color(red: 0.82, green: 0.18, blue: 0.28).opacity(0.3 * alpha)), style: StrokeStyle(lineWidth: CGFloat(13 + 4 * mark.strength), lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(Color(red: 0.65, green: 0.03, blue: 0.15).opacity(Double(0.58 * alpha))), style: StrokeStyle(lineWidth: CGFloat(4 + 2 * mark.strength), lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(Color(red: 0.82, green: 0.18, blue: 0.28).opacity(Double(0.3 * alpha))), style: StrokeStyle(lineWidth: CGFloat(13 + 4 * mark.strength), lineCap: .round, lineJoin: .round))
             }
         }
         context.blendMode = .normal

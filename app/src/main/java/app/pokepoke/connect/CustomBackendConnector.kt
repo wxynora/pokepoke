@@ -2,6 +2,7 @@ package app.pokepoke.connect
 
 import app.pokepoke.core.ChatConnector
 import app.pokepoke.core.ChatRequest
+import app.pokepoke.core.TouchRequest
 import app.pokepoke.core.TurnItem
 import app.pokepoke.core.TurnPayload
 import java.io.IOException
@@ -53,7 +54,11 @@ class BackendHttpException(val code: Int, message: String) : IOException(message
  *  - `{"reply": …}` (or `messages`): a fast backend answering directly.
  * Unknown fields (including the reserved `extensions` object) are ignored, so later additions never break this version.
  */
-class CustomBackendConnector(private val config: BackendConfig) : ChatConnector {
+class CustomBackendConnector(
+    private val config: BackendConfig,
+    /** A `touch_request` event: the character asking to be kissed or touched somewhere. Called off the main thread. */
+    private val onTouchRequest: (TouchRequest) -> Unit = {},
+) : ChatConnector {
 
     override suspend fun reply(request: ChatRequest, turn: TurnPayload, onDelta: (String) -> Unit): String =
         withContext(Dispatchers.IO) {
@@ -116,6 +121,7 @@ class CustomBackendConnector(private val config: BackendConfig) : ChatConnector 
                 "delta" -> event.text?.let { text.append(it); onDelta(it) }
                 "final" -> final = event.text.orEmpty().also { if (text.isEmpty()) onDelta(it) }
                 "error" -> throw IOException(event.text ?: "后端返回错误")
+                "touch_request" -> event.request?.let(onTouchRequest)
                 "done" -> return@readSse false
             }
             true
@@ -150,6 +156,7 @@ class CustomBackendConnector(private val config: BackendConfig) : ChatConnector 
                     "delta" -> next.text?.let { progress.text.append(it); onDelta(it) }
                     "final" -> progress.final = next.text.orEmpty().also { if (progress.text.isEmpty()) onDelta(it) }
                     "error" -> { progress.failure = next.text ?: "后端返回错误"; progress.finished = true }
+                    "touch_request" -> next.request?.let(onTouchRequest)
                     "done" -> progress.finished = true
                 }
             }
@@ -355,7 +362,11 @@ class CustomBackendConnector(private val config: BackendConfig) : ChatConnector 
      * Follows `GET {base}/stream?after_seq=N` while the caller's coroutine lives, reconnecting after drops or 30 s of
      * silence. Each message event is handed to [onMessage] with its seq, in order.
      */
-    suspend fun followSession(afterSeq: Int, onMessage: suspend (seq: Int, text: String) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun followSession(
+        afterSeq: Int,
+        onTouchRequest: suspend (seq: Int, request: TouchRequest) -> Unit = { _, _ -> },
+        onMessage: suspend (seq: Int, text: String) -> Unit,
+    ) = withContext(Dispatchers.IO) {
         var last = afterSeq
         var backoff = 0
         while (isActive) {
@@ -369,6 +380,7 @@ class CustomBackendConnector(private val config: BackendConfig) : ChatConnector 
                         if (event != null && event.seq > last) {
                             last = event.seq
                             if (event.type == "message" || event.type == "final") event.text?.takeIf { it.isNotBlank() }?.let { onMessage(event.seq, it) }
+                            if (event.type == "touch_request") event.request?.let { onTouchRequest(event.seq, it) }
                         }
                         true
                     }
@@ -475,7 +487,7 @@ private suspend fun <T> OkHttpClient.stream(request: Request, block: suspend (Re
 
 /* ---------------------------------------------------------------- wire format */
 
-internal data class BackendEvent(val seq: Int, val type: String, val text: String?)
+internal data class BackendEvent(val seq: Int, val type: String, val text: String?, val request: TouchRequest? = null)
 
 private fun parseJson(body: String): JSONObject =
     runCatching { JSONObject(body) }.getOrElse { throw IOException("返回的不是 JSON") }
@@ -498,12 +510,25 @@ internal fun parseEvent(json: JSONObject, eventName: String?): BackendEvent? {
         }
     }.lowercase()
     if (type.isBlank()) return null
+    if (type == "touch_request") return BackendEvent(seq, type, null, parseTouchRequest(json.optJSONObject("request") ?: json))
     val text = when (type) {
         "error" -> json.errorText() ?: json.optString("text").ifEmpty { null }
         "delta" -> json.optString("text").ifEmpty { json.optString("delta") }.ifEmpty { null }
         else -> json.replyText() ?: json.optString("text").ifEmpty { null }
     }
     return BackendEvent(seq, type, text)
+}
+
+/** `{request_id?, region, action: "kiss"|"touch", retry_reply?}`; null when region or action is missing. */
+internal fun parseTouchRequest(json: JSONObject): TouchRequest? {
+    val region = json.optString("region").trim().ifEmpty { return null }
+    val action = TouchRequest.Action.parse(json.optString("action")) ?: return null
+    return TouchRequest(
+        requestId = json.optString("request_id").trim().ifEmpty { "tr_${app.pokepoke.core.newId()}" },
+        region = region,
+        action = action,
+        retryReply = json.optString("retry_reply").trim().ifEmpty { TouchRequest.DEFAULT_RETRY },
+    )
 }
 
 private fun JSONObject.replyText(): String? {
@@ -564,6 +589,8 @@ private fun TurnPayload.toJson(type: String): JSONObject = JSONObject()
     .put("names", JSONObject().put("user", names.user).put("character", names.character))
     .put("message", message)
     .put("text", text ?: JSONObject.NULL)
+    .put("regions", JSONArray(regions))
+    .put("fulfills_request_id", fulfillsRequestId ?: JSONObject.NULL)
     .put("touches", JSONArray().apply {
         touches.forEach { t ->
             put(JSONObject()

@@ -42,6 +42,8 @@ export async function handleBridgeRequest(room: Room, request: Request, options:
         text: typeof body.text === "string" ? body.text : null,
         touches: Array.isArray(body.touches) ? body.touches : [],
         sent_at: typeof body.sent_at === "number" ? body.sent_at : undefined,
+        regions: Array.isArray(body.regions) ? body.regions.filter((r: unknown): r is string => typeof r === "string") : undefined,
+        fulfills_request_id: typeof body.fulfills_request_id === "string" ? body.fulfills_request_id : null,
       });
       return json(200, { seq: event.seq, event_id: event.event_id, waiter_status: room.state });
     }

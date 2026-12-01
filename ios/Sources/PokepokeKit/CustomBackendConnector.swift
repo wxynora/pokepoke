@@ -35,6 +35,8 @@ public struct BackendEvent: Hashable, Sendable {
     public var seq: Int
     public var type: String
     public var text: String?
+    /// For `touch_request` events.
+    public var request: TouchRequest?
     public init(seq: Int, type: String, text: String?) {
         self.seq = seq; self.type = type.lowercased(); self.text = text
     }
@@ -76,7 +78,13 @@ public enum BackendSSE {
 /// direct JSON, a streaming response from POST /events, and an async job followed via SSE/long-polling.
 public struct CustomBackendConnector: ChatConnector {
     public let config: BackendConfig
-    public init(_ config: BackendConfig) { self.config = config }
+    /// A `touch_request` event: the character asking to be kissed or touched somewhere. Called off the main actor.
+    public let onTouchRequest: @Sendable (TouchRequest) -> Void
+
+    public init(_ config: BackendConfig, onTouchRequest: @escaping @Sendable (TouchRequest) -> Void = { _ in }) {
+        self.config = config
+        self.onTouchRequest = onTouchRequest
+    }
 
     public func reply(request: ChatRequest, turn: TurnPayload, onDelta: @escaping @Sendable (String) -> Void) async throws -> String {
         let submitted = try await submit(Self.turnBody(turn, type: "interaction"))
@@ -136,19 +144,24 @@ public struct CustomBackendConnector: ChatConnector {
     }
 
     /// Follows the optional proactive-message stream until the task is cancelled.
-    public func followSession(afterSeq: Int, onMessage: @escaping @Sendable (Int, String) async -> Void) async {
-        var last = afterSeq
+    public func followSession(
+        afterSeq: Int,
+        onTouchRequest: @escaping @Sendable (Int, TouchRequest) async -> Void = { _, _ in },
+        onMessage: @escaping @Sendable (Int, String) async -> Void
+    ) async {
+        let last = SeqBox(afterSeq)
         var backoff = 0
         while !Task.isCancelled {
             do {
-                let bytes = try await streamBytes(path: ["stream"], query: ["after_seq": String(last)])
+                let bytes = try await streamBytes(path: ["stream"], query: ["after_seq": String(last.value)])
                 backoff = 0
                 try await readSSE(bytes: bytes, onHeartbeat: {}, onEvent: { event in
-                    guard let parsed = Self.parseEvent(data: event.data, eventName: event.event), parsed.seq > last else { return true }
-                    last = parsed.seq
+                    guard let parsed = Self.parseEvent(data: event.data, eventName: event.event), parsed.seq > last.value else { return true }
+                    last.value = parsed.seq
                     if (parsed.type == "message" || parsed.type == "final"), let text = parsed.text, !text.isEmpty {
                         await onMessage(parsed.seq, text)
                     }
+                    if parsed.type == "touch_request", let request = parsed.request { await onTouchRequest(parsed.seq, request) }
                     return true
                 })
             } catch is CancellationError { return }
@@ -189,6 +202,8 @@ public struct CustomBackendConnector: ChatConnector {
             "names": ["user": turn.names.user, "character": turn.names.character],
             "message": turn.message,
             "text": turn.text ?? NSNull(),
+            "regions": turn.regions,
+            "fulfills_request_id": turn.fulfillsRequestId ?? NSNull(),
             "touches": touches,
             "items": items
         ]
@@ -210,6 +225,11 @@ public struct CustomBackendConnector: ChatConnector {
             return ""
         }()
         guard !type.isEmpty else { return nil }
+        if type == "touch_request" {
+            var event = BackendEvent(seq: seq, type: type, text: nil)
+            event.request = TouchRequest(json: object["request"] as? [String: Any] ?? object)
+            return event
+        }
         let text: String?
         switch type {
         case "error": text = errorText(object) ?? (object["text"] as? String)
@@ -239,6 +259,15 @@ public struct CustomBackendConnector: ChatConnector {
     }
 
     // MARK: Transport
+
+    private final class SeqBox: @unchecked Sendable {
+        var value: Int
+        init(_ value: Int) { self.value = value }
+    }
+
+    private final class TextBox: @unchecked Sendable {
+        var value = ""
+    }
 
     private enum Submitted {
         case job(String)
@@ -282,22 +311,23 @@ public struct CustomBackendConnector: ChatConnector {
     }
 
     private func readDirectStream(bytes: URLSession.AsyncBytes, onDelta: @escaping @Sendable (String) -> Void) async throws -> String {
-        var full = ""
+        let full = TextBox()
         try await readSSE(bytes: bytes, onHeartbeat: {}, onEvent: { event in
             guard let parsed = Self.parseEvent(data: event.data, eventName: event.event) else { return true }
             switch parsed.type {
-            case "delta": if let text = parsed.text, !text.isEmpty { full.append(contentsOf: text); onDelta(text) }
-            case "final": if full.isEmpty, let text = parsed.text, !text.isEmpty { full = text; onDelta(text) }
+            case "delta": if let text = parsed.text, !text.isEmpty { full.value.append(contentsOf: text); onDelta(text) }
+            case "final": if full.value.isEmpty, let text = parsed.text, !text.isEmpty { full.value = text; onDelta(text) }
             case "error": throw ConnectorError(parsed.text ?? "后端返回错误")
+            case "touch_request": if let request = parsed.request { onTouchRequest(request) }
             case "done": return false
             default: break
             }
             return true
         })
-        return full
+        return full.value
     }
 
-    private final class JobProgress {
+    private final class JobProgress: @unchecked Sendable {
         var lastSeq: Int
         var pending: [Int: BackendEvent] = [:]
         var text = ""
@@ -326,7 +356,7 @@ public struct CustomBackendConnector: ChatConnector {
                     backoff = 0
                     try await readSSE(bytes: bytes, onHeartbeat: {}, onEvent: { event in
                         if let parsed = Self.parseEvent(data: event.data, eventName: event.event) {
-                            Self.publish(parsed, progress: progress, onDelta: onDelta)
+                            Self.publish(parsed, progress: progress, onDelta: onDelta, onRequest: onTouchRequest)
                         }
                         return !progress.finished
                     })
@@ -361,7 +391,8 @@ public struct CustomBackendConnector: ChatConnector {
         return progress.final ?? progress.text
     }
 
-    private static func publish(_ event: BackendEvent, progress: JobProgress, onDelta: @escaping @Sendable (String) -> Void) {
+    private static func publish(_ event: BackendEvent, progress: JobProgress, onDelta: @escaping @Sendable (String) -> Void,
+                                onRequest: @Sendable (TouchRequest) -> Void) {
         guard !progress.finished, event.seq > progress.lastSeq else { return }
         progress.pending[event.seq] = event
         while let next = progress.pending.removeValue(forKey: progress.lastSeq + 1) {
@@ -371,6 +402,7 @@ public struct CustomBackendConnector: ChatConnector {
             case "delta": if let text = next.text { progress.text.append(contentsOf: text); onDelta(text) }
             case "final": if progress.text.isEmpty { progress.final = next.text ?? ""; if let text = next.text, !text.isEmpty { onDelta(text) } } else { progress.final = next.text ?? progress.text }
             case "error": progress.failure = next.text ?? "后端返回错误"; progress.finished = true
+            case "touch_request": if let request = next.request { onRequest(request) }
             case "done": progress.finished = true
             default: break
             }
@@ -379,7 +411,7 @@ public struct CustomBackendConnector: ChatConnector {
 
     private func applyState(_ state: [String: Any], progress: JobProgress, onDelta: @escaping @Sendable (String) -> Void) throws {
         if let events = state["events"] as? [[String: Any]] {
-            for object in events { if let event = Self.parseEvent(object: object) { Self.publish(event, progress: progress, onDelta: onDelta) } }
+            for object in events { if let event = Self.parseEvent(object: object) { Self.publish(event, progress: progress, onDelta: onDelta, onRequest: onTouchRequest) } }
         }
         let status = (state["status"] as? String ?? "").lowercased()
         let hasMore = (state["has_more"] as? Bool) == true

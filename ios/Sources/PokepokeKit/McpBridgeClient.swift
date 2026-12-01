@@ -11,13 +11,17 @@ public enum BridgeNotice: Sendable, Equatable {
     case reply(id: Int, text: String)
     case expired(id: Int, seq: Int)
     case delivered(id: Int, seq: Int)
+    /// The AI called `poke_request_touch`.
+    case touchRequest(id: Int, request: TouchRequest)
 
     public var id: Int {
-        switch self { case .reply(let id, _), .expired(let id, _), .delivered(let id, _): return id }
+        switch self {
+        case .reply(let id, _), .expired(let id, _), .delivered(let id, _), .touchRequest(let id, _): return id
+        }
     }
 
     public var seq: Int? {
-        switch self { case .reply: return nil; case .expired(_, let seq), .delivered(_, let seq): return seq }
+        switch self { case .reply, .touchRequest: return nil; case .expired(_, let seq), .delivered(_, let seq): return seq }
     }
 }
 
@@ -84,19 +88,32 @@ public final class McpBridgeClient: @unchecked Sendable {
         self.token = token
     }
 
-    public func send(requestID: String, message: String, text: String?, touches: [[String: Any]], sentAt: Int64) async throws -> BridgeAccepted {
+    public func send(requestID: String, message: String, text: String?, touches: [[String: Any]], sentAt: Int64,
+                     regions: [String] = [], fulfillsRequestID: String? = nil) async throws -> BridgeAccepted {
+        let data = try JSONSerialization.data(withJSONObject: touches)
+        return try await send(requestID: requestID, message: message, text: text, touchesJSON: data, sentAt: sentAt,
+                              regions: regions, fulfillsRequestID: fulfillsRequestID)
+    }
+
+    /// Send a pre-encoded touch array so Swift 6 callers can move the request across an actor boundary without
+    /// carrying Foundation's non-Sendable `Any` values.
+    public func send(requestID: String, message: String, text: String?, touchesJSON: Data, sentAt: Int64,
+                     regions: [String] = [], fulfillsRequestID: String? = nil) async throws -> BridgeAccepted {
+        let touches = (try? JSONSerialization.jsonObject(with: touchesJSON)) as? [[String: Any]] ?? []
         let body: [String: Any] = [
             "request_id": requestID,
             "message": message,
             "text": text ?? NSNull(),
             "touches": touches,
-            "sent_at": sentAt
+            "sent_at": sentAt,
+            "regions": regions,
+            "fulfills_request_id": fulfillsRequestID ?? NSNull()
         ]
-        return try await accepted(try await post(path: ["app", "events"], body: body))
+        return try accepted(try await post(path: ["app", "events"], body: body))
     }
 
     public func resend(seq: Int) async throws -> BridgeAccepted {
-        try await accepted(try await post(path: ["app", "resend"], body: ["seq": seq]))
+        try accepted(try await post(path: ["app", "resend"], body: ["seq": seq]))
     }
 
     public func ping() async throws -> String {
@@ -113,7 +130,7 @@ public final class McpBridgeClient: @unchecked Sendable {
         onNotice: @escaping @Sendable (BridgeNotice) async -> Void
     ) async {
         let queue = BridgeNoticeQueue(afterID: afterID)
-        var tracker = BridgeConnectionTracker()
+        let tracker = TrackerBox()
         var backoff = 0
         var connectedOnce = false
 
@@ -148,6 +165,11 @@ public final class McpBridgeClient: @unchecked Sendable {
                         if id > 0 {
                             let seq = json["seq"] as? Int ?? 0
                             for notice in queue.append(.delivered(id: id, seq: seq)) { await onNotice(notice) }
+                        }
+                    case "touch_request":
+                        let id = json["id"] as? Int ?? 0
+                        if id > 0, let request = TouchRequest(json: json) {
+                            for notice in queue.append(.touchRequest(id: id, request: request)) { await onNotice(notice) }
                         }
                     default: break
                     }
@@ -290,6 +312,14 @@ public final class McpBridgeClient: @unchecked Sendable {
             } else if line.hasPrefix("event:") { name = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
         }
         _ = try await flush()
+    }
+
+    private final class TrackerBox: @unchecked Sendable {
+        private var value = BridgeConnectionTracker()
+        private let lock = NSLock()
+        func connected() { lock.lock(); value.connected(); lock.unlock() }
+        func receivedByte() { lock.lock(); value.receivedByte(); lock.unlock() }
+        func shouldReportOffline() -> Bool { lock.lock(); defer { lock.unlock() }; return value.shouldReportOffline() }
     }
 
     private static let requestSession: URLSession = {

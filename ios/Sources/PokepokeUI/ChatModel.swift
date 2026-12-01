@@ -1,6 +1,9 @@
 import Foundation
 import SwiftUI
 import PokepokeKit
+#if canImport(Security)
+import Security
+#endif
 
 /// The conversation: touch notices, typed lines and the character's replies, saved on the device after every finished
 /// change. Mirrors Android's `ChatController`: one reply streams at a time (anything sent meanwhile is answered right
@@ -25,6 +28,8 @@ public final class ChatModel: ObservableObject {
     private var deliveredUpTo: String?
     /// Entry id → the bridge's event seq.
     private var bridgeSeqs: [String: Int] = [:]
+    /// Receipts can arrive just before the POST response carrying its seq; keep them until the mapping exists.
+    private var pendingBridgeReceipts: [BridgeNotice] = []
     private var bridgeTask: Task<Void, Never>?
     private var bridgeKey: String?
     private var sessionTask: Task<Void, Never>?
@@ -93,7 +98,7 @@ public final class ChatModel: ObservableObject {
         entries.append(ChatEntry(kind: .notice, text: actions.map { $0.notice(n) }.joined(separator: "\n"),
                                  atMillis: Self.now, promptText: actions.map { $0.toCharacter(n) }.joined(separator: "\n"), touches: actions))
         persist()
-        dispatch(entries[entries.count - 1])
+        dispatch(entries[entries.count - 1], fulfills: answerTouchRequest(actions))
     }
 
     public func sendText(_ text: String) {
@@ -101,20 +106,74 @@ public final class ChatModel: ObservableObject {
         guard !t.isEmpty else { return }
         entries.append(ChatEntry(kind: .user, text: t, atMillis: Self.now))
         persist()
-        dispatch(entries[entries.count - 1])
+        dispatch(entries[entries.count - 1], fulfills: nil)
+    }
+
+    // MARK: touch requests ("TA 想让你亲亲 TA 的…")
+
+    /// Region names painted on the current photo; set by the touch page. Requests for other places are ignored.
+    public var regions: [String] = []
+    /// The character's open request, if any.
+    @Published public private(set) var touchRequest: TouchRequest?
+    /// The player has dismissed the request window ("知道了").
+    @Published public private(set) var touchRequestSeen = false
+    /// The last send missed the request: show its retry line ("好嘛").
+    @Published public private(set) var touchRequestMissed = false
+    /// A request answered by a send that hasn't reached the backend yet.
+    private var pendingFulfills: String?
+    private var offlineReplies = 0
+
+    public func receiveTouchRequest(_ request: TouchRequest) {
+        if !regions.isEmpty && !regions.contains(request.region) { return }
+        touchRequest = request
+        touchRequestSeen = false
+        touchRequestMissed = false
+    }
+
+    public func dismissTouchRequest() {
+        touchRequestSeen = true
+        touchRequestMissed = false
+    }
+
+    /// Checks a send against the open request: returns its id when answered (and closes it), or flags a miss.
+    private func answerTouchRequest(_ actions: [TouchAction]) -> String? {
+        guard let request = touchRequest else { return nil }
+        if request.isFulfilled(by: actions) {
+            touchRequest = nil
+            touchRequestMissed = false
+            return request.requestId
+        }
+        touchRequestMissed = true
+        return nil
+    }
+
+    /// The offline demo asks now and then, so the window can be tried without any service.
+    private func maybeOfflineRequest() {
+        offlineReplies += 1
+        guard !regions.isEmpty, touchRequest == nil, offlineReplies % 4 == 0, let region = regions.randomElement() else { return }
+        receiveTouchRequest(TouchRequest(region: region, action: TouchRequest.Action.allCases.randomElement() ?? .kiss,
+                                         retryReply: "不是这里啦，是\(region)"))
     }
 
     /// MCP mode hands each send to the bridge (the AI answers when it's listening); the others ask for a reply now.
-    private func dispatch(_ entry: ChatEntry) {
-        if settings.mode == .mcpBridge { sendToBridge(entry) } else { requestReply() }
+    private func dispatch(_ entry: ChatEntry, fulfills: String?) {
+        if settings.mode == .mcpBridge {
+            sendToBridge(entry, fulfills: fulfills)
+        } else {
+            if fulfills != nil { pendingFulfills = fulfills }
+            requestReply()
+        }
     }
 
     /// Deletes the whole conversation, on screen and on disk.
     public func clear() {
         job?.cancel()
         entries.removeAll()
+        touchRequest = nil
+        pendingFulfills = nil
         expiredEntries.removeAll()
         bridgeSeqs.removeAll()
+        pendingBridgeReceipts.removeAll()
         deliveredUpTo = nil
         let store = history
         Task.detached(priority: .utility) { store.clear() }
@@ -142,7 +201,12 @@ public final class ChatModel: ObservableObject {
         let store = history
         sessionTask = Task { [weak self] in
             guard await connector.features()?.sessionStream == true else { return }
-            await connector.followSession(afterSeq: store.sessionSeq(seqKey)) { seq, text in
+            await connector.followSession(afterSeq: store.sessionSeq(seqKey), onTouchRequest: { seq, request in
+                await MainActor.run {
+                    self?.receiveTouchRequest(request)
+                    store.saveSessionSeq(seqKey, seq)
+                }
+            }) { seq, text in
                 await MainActor.run {
                     guard let self else { return }
                     self.entries.append(ChatEntry(kind: .character, text: text, atMillis: Self.now))
@@ -183,9 +247,15 @@ public final class ChatModel: ObservableObject {
                             self.entries.append(ChatEntry(kind: .character, text: text, atMillis: Self.now))
                             self.persist()
                         case .expired(_, let seq):
-                            if let id = self.bridgeSeqs.first(where: { $0.value == seq })?.key { self.expiredEntries.insert(id) }
+                            if let id = self.bridgeSeqs.first(where: { $0.value == seq })?.key {
+                                self.expiredEntries.insert(id)
+                            } else {
+                                self.pendingBridgeReceipts.append(notice)
+                            }
                         case .delivered:
                             break
+                        case .touchRequest(_, let request):
+                            self.receiveTouchRequest(request)
                         }
                         store.saveBridgeNoticeID(noticeKey, notice.id)
                     }
@@ -194,16 +264,27 @@ public final class ChatModel: ObservableObject {
         }
     }
 
-    private func sendToBridge(_ entry: ChatEntry) {
+    private func applyPendingBridgeReceipts(entryID: String) {
+        guard let seq = bridgeSeqs[entryID] else { return }
+        let matching = pendingBridgeReceipts.filter { $0.seq == seq }
+        if matching.contains(where: { if case .expired = $0 { return true }; return false }) { expiredEntries.insert(entryID) }
+        pendingBridgeReceipts.removeAll { $0.seq == seq }
+    }
+
+    private func sendToBridge(_ entry: ChatEntry, fulfills: String?) {
         let turn = TurnPayload.fromEntries([entry], deliveredUpTo: nil, requestId: "req_\(newId())", sessionId: mainSession,
-                                           sentAtMillis: entry.atMillis, names: settings.effectiveNames)
+                                           sentAtMillis: entry.atMillis, names: settings.effectiveNames,
+                                           regions: regions, fulfillsRequestId: fulfills)
         let client = bridgeClient()
         let touches = Self.bridgeTouches(turn)
+        let touchesData = (try? JSONSerialization.data(withJSONObject: touches)) ?? Data("[]".utf8)
         Task {
             do {
                 let accepted = try await client.send(requestID: turn.requestId, message: turn.message, text: turn.text,
-                                                     touches: touches, sentAt: turn.sentAtMillis)
+                                                     touchesJSON: touchesData, sentAt: turn.sentAtMillis,
+                                                     regions: turn.regions, fulfillsRequestID: turn.fulfillsRequestId)
                 bridgeSeqs[entry.id] = accepted.seq
+                applyPendingBridgeReceipts(entryID: entry.id)
                 bridgeState = accepted.state
             } catch is CancellationError {
             } catch {
@@ -222,6 +303,7 @@ public final class ChatModel: ObservableObject {
                 let accepted = try await client.resend(seq: seq)
                 bridgeSeqs[entryId] = accepted.seq
                 expiredEntries.remove(entryId)
+                applyPendingBridgeReceipts(entryID: entryId)
                 bridgeState = accepted.state
             } catch is CancellationError {
             } catch {
@@ -278,7 +360,9 @@ public final class ChatModel: ObservableObject {
         case .openAI:
             return OpenAIConnector(baseURL: settings.openAIBaseURL, apiKey: apiKey, model: settings.openAIModel)
         case .customBackend:
-            return CustomBackendConnector(backendConfig)
+            return CustomBackendConnector(backendConfig) { [weak self] request in
+                Task { @MainActor in self?.receiveTouchRequest(request) }
+            }
         }
     }
 
@@ -296,11 +380,12 @@ public final class ChatModel: ObservableObject {
 
     private func replyOnce() async {
         let names = settings.effectiveNames
-        let request = ChatRequest(system: buildSystemPrompt(Persona(names: names, prompt: settings.persona)), turns: buildTurns(entries))
+        let request = ChatRequest(system: buildSystemPrompt(Persona(names: names, prompt: settings.persona), regions: regions), turns: buildTurns(entries))
         guard !request.turns.isEmpty else { return }
         let sentUpTo = entries.last?.id
         let turn = TurnPayload.fromEntries(entries, deliveredUpTo: deliveredUpTo, requestId: "req_\(newId())", sessionId: sessionID,
-                                           sentAtMillis: Self.now, names: names)
+                                           sentAtMillis: Self.now, names: names,
+                                           regions: regions, fulfillsRequestId: pendingFulfills)
         if settings.mode == .customBackend && turn.items.isEmpty { return }
         let reply = ChatEntry(kind: .character, text: "", atMillis: Self.now, streaming: true)
         entries.append(reply)
@@ -311,16 +396,22 @@ public final class ChatModel: ObservableObject {
             if !change(&entries[i]) { entries.remove(at: i) }
         }
         do {
-            let text = try await connector().reply(request: request, turn: turn) { delta in
+            let mode = settings.mode
+            let raw = try await connector().reply(request: request, turn: turn) { delta in
                 Task { @MainActor [weak self] in
                     guard let self, let i = self.entries.firstIndex(where: { $0.id == reply.id }) else { return }
                     self.entries[i].text += delta
                 }
             }
+            if turn.fulfillsRequestId == pendingFulfills { pendingFulfills = nil }
+            // Services without tools ask for touches with a 【请求】 line.
+            let (text, asked) = mode == .openAI ? extractTouchRequest(raw) : (raw, nil)
             update { entry in
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
                 entry.text = text; entry.streaming = false; return true
             }
+            if let asked { receiveTouchRequest(asked) }
+            if mode == .offline { maybeOfflineRequest() }
             deliveredUpTo = entries.contains { $0.id == reply.id } ? reply.id : sentUpTo
         } catch is CancellationError {
             update { _ in false }

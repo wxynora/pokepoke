@@ -6,7 +6,7 @@ import PokepokeKit
 /// Optional feather/whip samples. The ambient session respects the user's silent switch; all audio failures are
 /// swallowed so a missing route, simulator or malformed resource can never interrupt a touch.
 final class SoundEffects {
-    enum Effect { case feather, whip, select, send, tap, pinch, kiss }
+    enum Effect: Hashable { case feather, whip, select, send, tap, pinch, kiss }
 
     private var players: [Effect: AVAudioPlayer] = [:]
 

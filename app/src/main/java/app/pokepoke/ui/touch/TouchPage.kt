@@ -418,6 +418,10 @@ fun TouchPage(
         }
     }
 
+    // The character can ask to be kissed / touched only on regions painted on this photo.
+    val regionNames = remember(regions) { regions.map { it.name }.distinct() }
+    LaunchedEffect(regionNames) { chat.regions = regionNames }
+
     val stageBackdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize().background(Color(0xFF19121D))) {
         ProvideGlassBackdrop(stageBackdrop) {
@@ -918,6 +922,19 @@ fun TouchPage(
                 }
             }
         }
+        }
+        val request = chat.touchRequest
+        if (request != null && mode == PanelMode.TOUCH && bitmap != null && request.region in regionNames &&
+            (!chat.touchRequestSeen || chat.touchRequestMissed)
+        ) {
+            TouchRequestWindow(
+                message = if (chat.touchRequestMissed) request.retryReply else request.message(names),
+                button = if (chat.touchRequestMissed) "好嘛" else "知道了",
+                onConfirm = {
+                    chat.dismissTouchRequest()
+                    talking = false
+                },
+            )
         }
     }
 }

@@ -232,3 +232,27 @@ test("a snapshot restores events, request ids and the notice log", () => {
   assert.deepEqual(copy.noticesAfter(0).map((n) => n.kind), ["reply"]);
   assert.deepEqual(copy.pull(0).events.map((e) => e.message), ["one", "two"]);
 });
+
+test("touch requests only name painted regions and reach the app's stream", () => {
+  const { room: r } = room();
+  const seen: unknown[] = [];
+  r.onNotice((n) => seen.push(n));
+  // Before the phone has said which regions exist, any name is accepted.
+  r.requestTouch({ region: "手", action: "touch", retry_reply: "是手啦" });
+  r.addEvent({ message: "hi", regions: ["左脸颊", "手"] });
+  assert.throws(() => r.requestTouch({ region: "脚", action: "kiss", retry_reply: "x" }), /左脸颊、手/);
+  const request = r.requestTouch({ region: "左脸颊", action: "kiss", retry_reply: "不是这里" });
+  const last = seen.at(-1) as { kind: string; request_id: string; region: string; action: string; retry_reply: string };
+  assert.equal(last.kind, "touch_request");
+  assert.equal(last.request_id, request.request_id);
+  assert.deepEqual([last.region, last.action, last.retry_reply], ["左脸颊", "kiss", "不是这里"]);
+  // The answer carries the request id through to the AI.
+  r.addEvent({ message: "【触碰】亲了一下", regions: ["左脸颊", "手"], fulfills_request_id: request.request_id });
+  const events = r.pull().events;
+  assert.equal(events.at(-1)?.fulfills_request_id, request.request_id);
+  assert.deepEqual(events.at(-1)?.regions, ["左脸颊", "手"]);
+  // Regions survive a restart.
+  const restored = new Room();
+  restored.restore(r.snapshot());
+  assert.deepEqual(restored.regions, ["左脸颊", "手"]);
+});

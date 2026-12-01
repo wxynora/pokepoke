@@ -34,6 +34,11 @@ public struct PokepokeView: View {
 
     public init() {}
 
+    private var regionNames: [String] {
+        var seen = Set<String>()
+        return store.regions.map(\.name).filter { seen.insert($0).inserted }
+    }
+
     public var body: some View {
         GeometryReader { geometry in
             let box = imageBox(in: geometry.size)
@@ -56,12 +61,28 @@ public struct PokepokeView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
+                if let request = chat.touchRequest, !editing, store.imageData != nil, regionNames.contains(request.region),
+                   !chat.touchRequestSeen || chat.touchRequestMissed {
+                    TouchRequestWindow(
+                        message: chat.touchRequestMissed ? request.retryReply : request.message(chat.settings.effectiveNames),
+                        button: chat.touchRequestMissed ? "好嘛" : "知道了"
+                    ) {
+                        chat.dismissTouchRequest()
+                        withAnimation(.easeOut(duration: 0.2)) { talking = false }
+                    }
+                    .transition(.opacity)
+                }
             }
             .animation(.easeOut(duration: 0.22), value: talking)
+            .animation(.easeOut(duration: 0.2), value: chat.touchRequest)
+            .animation(.easeOut(duration: 0.2), value: chat.touchRequestMissed)
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showSettings) { SettingsView(chat: chat) }
         .onChange(of: photo) { item in loadPhoto(item) }
+        // The character can ask to be kissed / touched only on regions painted on this photo.
+        .onAppear { chat.regions = regionNames }
+        .onChange(of: regionNames) { names in chat.regions = names }
         .sheet(isPresented: Binding(get: { cropImage != nil }, set: { if !$0 { cropImage = nil } })) {
             if let cropImage {
                 ImageCropView(image: cropImage, onCancel: { self.cropImage = nil }) { data in
@@ -237,6 +258,7 @@ public struct PokepokeView: View {
             particles.append(TouchParticle(origin: CGPoint(x: CGFloat(end.x), y: CGFloat(end.y)), born: Date(), color: Glass.accent, count: 7))
         }
         if skinMarks.count > 24 { skinMarks.removeFirst(skinMarks.count - 24) }
+        if particles.count > 24 { particles.removeFirst(particles.count - 24) }
         pending.append(action)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { ripple = (touch.end, (ripple?.1 ?? 0) + 1) }
         effectTick += 1
@@ -406,7 +428,7 @@ private struct EmptyStage: View {
 private extension Box {
     func cgPoint(_ point: Point) -> CGPoint {
         let value = denormalize(point)
-        return CGPoint(x: value.x, y: value.y)
+        return CGPoint(x: CGFloat(value.x), y: CGFloat(value.y))
     }
 }
 

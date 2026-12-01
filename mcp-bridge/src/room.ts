@@ -30,6 +30,20 @@ export interface AppEventInput {
   text?: string | null;
   touches?: TouchInput[];
   sent_at?: number;
+  /** Names of the areas painted on the current photo: the only places the AI may ask to be touched. */
+  regions?: string[];
+  /** Set when this send answers a touch request (poke_request_touch). */
+  fulfills_request_id?: string | null;
+}
+
+export type TouchRequestAction = "kiss" | "touch";
+
+/** The AI asking to be kissed or touched somewhere. */
+export interface TouchRequest {
+  request_id: string;
+  region: string;
+  action: TouchRequestAction;
+  retry_reply: string;
 }
 
 export interface RoomEvent {
@@ -40,6 +54,8 @@ export interface RoomEvent {
   message: string;
   text: string | null;
   touches: TouchInput[];
+  regions?: string[];
+  fulfills_request_id?: string | null;
   status: EventStatus;
   resent_as?: number;
 }
@@ -53,13 +69,16 @@ export interface PresentedEvent {
   message: string;
   text: string | null;
   touches: TouchInput[];
+  regions?: string[];
+  fulfills_request_id?: string | null;
 }
 
 /** Things the app hears about on its stream, each with an increasing stream seq so it can resume. */
 export type AppNotice =
   | { kind: "reply"; id: number; text: string; at: number }
   | { kind: "expired"; id: number; seq: number; event_id: string }
-  | { kind: "delivered"; id: number; seq: number };
+  | { kind: "delivered"; id: number; seq: number }
+  | ({ kind: "touch_request"; id: number; at: number } & TouchRequest);
 
 /** A notice before it gets its stream id. */
 type NoticeBody = AppNotice extends infer N ? (N extends AppNotice ? Omit<N, "id"> : never) : never;
@@ -89,6 +108,7 @@ export interface RoomSnapshot {
   events: RoomEvent[];
   nextNoticeId: number;
   notices: AppNotice[];
+  regions?: string[] | null;
 }
 
 export interface RoomOptions {
@@ -140,7 +160,7 @@ export class Room {
     // Acknowledged events older than the TTL are of no further use.
     const now = this.clock.now();
     const events = [...this.events.values()].filter((e) => e.status !== "ACKED" || now - e.sent_at <= this.ttlMs);
-    return { nextSeq: this.nextSeq, events, nextNoticeId: this.nextNoticeId, notices: [...this.notices] };
+    return { nextSeq: this.nextSeq, events, nextNoticeId: this.nextNoticeId, notices: [...this.notices], regions: this.regions };
   }
 
   restore(snapshot: RoomSnapshot): void {
@@ -153,6 +173,7 @@ export class Room {
     }
     this.nextNoticeId = snapshot.nextNoticeId;
     this.notices.splice(0, this.notices.length, ...snapshot.notices);
+    this.regions = snapshot.regions ?? null;
   }
 
   /* ---------------------------------------------------------------- app side */
@@ -175,6 +196,11 @@ export class Room {
       touches: input.touches ?? [],
       status: "PENDING",
     };
+    if (input.regions) {
+      event.regions = input.regions;
+      this.regions = input.regions;
+    }
+    if (input.fulfills_request_id) event.fulfills_request_id = input.fulfills_request_id;
     this.events.set(seq, event);
     if (input.request_id) this.byRequestId.set(input.request_id, seq);
     this.onChange();
@@ -187,7 +213,10 @@ export class Room {
     const old = this.events.get(seq);
     if (!old || old.status !== "EXPIRED") return null;
     if (old.resent_as) return this.events.get(old.resent_as) ?? null;
-    const fresh = this.addEvent({ message: old.message, text: old.text, touches: old.touches, sent_at: this.clock.now() });
+    const fresh = this.addEvent({
+      message: old.message, text: old.text, touches: old.touches, sent_at: this.clock.now(),
+      regions: old.regions, fulfills_request_id: old.fulfills_request_id,
+    });
     old.resent_as = fresh.seq;
     return fresh;
   }
@@ -243,6 +272,32 @@ export class Room {
       this.notify({ kind: "reply", text: trimmed, at: this.clock.now() });
       if (!this.waiter) this.startGrace();
     }
+  }
+
+  /** Areas painted on the phone's current photo, as of its latest send (null until it has sent one). */
+  regions: string[] | null = null;
+
+  /**
+   * Asks the phone to show "TA 想让你亲亲 / 摸摸 TA 的<region>". The region must be one the player painted, once the
+   * phone has told us which ones exist.
+   */
+  requestTouch(input: { region: string; action: TouchRequestAction; retry_reply: string }): TouchRequest {
+    const region = input.region.trim();
+    if (!region) throw new Error("region 不能为空");
+    if (this.regions && !this.regions.includes(region)) {
+      throw new Error(this.regions.length
+        ? `对方的照片上没有「${region}」这个区域，可选：${this.regions.join("、")}`
+        : "对方还没在照片上画任何区域，暂时不能指定部位");
+    }
+    const request: TouchRequest = {
+      request_id: `tr_${this.clock.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      region,
+      action: input.action,
+      retry_reply: input.retry_reply.trim() || "不是这里啦……",
+    };
+    this.notify({ kind: "touch_request", at: this.clock.now(), ...request });
+    if (!this.waiter) this.startGrace();
+    return request;
   }
 
   /** Non-blocking: acknowledge, then take whatever is fresh. */
@@ -329,6 +384,8 @@ export class Room {
         message: event.message,
         text: event.text,
         touches: event.touches,
+        ...(event.regions ? { regions: event.regions } : {}),
+        ...(event.fulfills_request_id ? { fulfills_request_id: event.fulfills_request_id } : {}),
       });
     }
     return out;

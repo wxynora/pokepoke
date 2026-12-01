@@ -138,4 +138,17 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(store.sessionSeq("server"), 4)
         XCTAssertEqual(store.bridgeNoticeID("bridge"), 7)
     }
+
+    func testTouchRequestParsingAndFulfillment() throws {
+        let extracted = extractTouchRequest("过来一下\n【请求】亲亲|左脸颊|不是这里啦\n等你")
+        XCTAssertEqual(extracted.text, "过来一下\n等你")
+        let req = try XCTUnwrap(extracted.request)
+        XCTAssertEqual(req.action, .kiss)
+        XCTAssertEqual(req.region, "左脸颊")
+        XCTAssertEqual(req.retryReply, "不是这里啦")
+        XCTAssertEqual(bubbleTexts("你好\n【请求】摸摸|头顶|偏了\n快点"), ["你好", "快点"])
+        XCTAssertTrue(req.isFulfilled(by: [TouchAction(gesture: .kiss, from: "左脸颊")]))
+        XCTAssertFalse(req.isFulfilled(by: [TouchAction(gesture: .tap, from: "左脸颊")]))
+        XCTAssertFalse(req.isFulfilled(by: [TouchAction(gesture: .kiss, from: "右手")]))
+    }
 }

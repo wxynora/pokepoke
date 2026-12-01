@@ -26,7 +26,7 @@ public struct OpenAIConnector: ChatConnector {
         guard !model.isEmpty else { throw ConnectorError("还没有填模型名") }
         let url = try endpoint()
         let body = try Self.makeBody(model: model, system: request.system, turns: request.turns, stream: true)
-        var http = makeRequest(url: url, body: body, accept: "text/event-stream")
+        let http = makeRequest(url: url, body: body, accept: "text/event-stream")
 
         let (bytes, response) = try await Self.streamSession.bytes(for: http)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1

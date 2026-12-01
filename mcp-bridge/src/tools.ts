@@ -13,6 +13,7 @@ const INSTRUCTIONS = [
   "用 poke_converse 进入陪伴：把你要说的话放在 reply 里（每行一个气泡），工具会等到对方下一次触碰或说话再返回。",
   "收到 events 后，以「【触碰】」开头的行是对方刚对你做的动作，按发生在你身上来回应；其余是对方打的字。",
   "每次调用都带上 ack_seq = 上次结果里的 last_seq。",
+  "想让对方亲你或摸你某个部位时，调用 poke_request_touch（部位从事件里的 regions 选）；对方照做后，那次事件会带 fulfills_request_id。",
   "status 为 waiting 时直接再次调用 poke_converse（不填 reply）继续等，不要在聊天窗口里多说话；superseded 时忽略这次结果。",
 ].join("\n");
 
@@ -77,6 +78,29 @@ export function createMcpServer(room: Room, options: ToolOptions): McpServer {
       room.reply(reply);
       if (ack_seq !== undefined) room.pull(ack_seq).events.length; // acknowledge only
       return { content: [{ type: "text" as const, text: JSON.stringify({ status: "sent", last_seq: room.lastSeq }) }] };
+    },
+  );
+
+  server.registerTool(
+    "poke_request_touch",
+    {
+      title: "求对方亲亲或摸摸",
+      description:
+        "在对方手机上弹出「TA 想让你亲亲 / 摸摸 TA 的<部位>」。region 必须是对方在照片上画过的区域（见事件里的 regions）。" +
+        "对方在那里做了对应的动作并发送时，那次事件带 fulfills_request_id；做错了，App 会显示 retry_reply。不等待，之后照常调用 poke_converse。",
+      inputSchema: {
+        region: z.string().min(1).describe("部位，必须是 regions 里的某一个，比如「左脸颊」。"),
+        action: z.enum(["kiss", "touch"]).describe("kiss = 亲亲，touch = 摸摸。"),
+        retry_reply: z.string().min(1).describe("对方没碰对地方时你说的一句话，比如「不是这里啦，是左脸颊」。"),
+      },
+    },
+    async ({ region, action, retry_reply }) => {
+      try {
+        const request = room.requestTouch({ region, action, retry_reply });
+        return { content: [{ type: "text" as const, text: JSON.stringify({ status: "sent", request_id: request.request_id, last_seq: room.lastSeq }) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: (error as Error).message }] };
+      }
     },
   );
 

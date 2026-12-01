@@ -18,6 +18,8 @@ import app.pokepoke.core.ChatEntry
 import app.pokepoke.core.ChatRequest
 import app.pokepoke.core.OfflineDemoConnector
 import app.pokepoke.core.TouchAction
+import app.pokepoke.core.TouchRequest
+import app.pokepoke.core.extractTouchRequest
 import app.pokepoke.core.buildSystemPrompt
 import app.pokepoke.core.buildTurns
 import app.pokepoke.data.ChatHistoryStore
@@ -78,7 +80,15 @@ class ChatController(
         val seqKey = Integer.toHexString("${current.backendUrl}|${current.backendSessionId}".hashCode())
         sessionJob = scope.launch {
             if (connector.features()?.sessionStream != true) return@launch
-            connector.followSession(history.sessionSeq(seqKey)) { seq, text ->
+            connector.followSession(
+                history.sessionSeq(seqKey),
+                onTouchRequest = { seq, request ->
+                    withContext(Dispatchers.Main) {
+                        receiveTouchRequest(request)
+                        history.saveSessionSeq(seqKey, seq)
+                    }
+                },
+            ) { seq, text ->
                 withContext(Dispatchers.Main) {
                     entries += ChatEntry(kind = ChatEntry.Kind.CHARACTER, text = text, atMillis = System.currentTimeMillis())
                     deliveredUpTo = entries.lastOrNull()?.id
@@ -100,20 +110,79 @@ class ChatController(
             touches = actions,
         )
         persist()
-        dispatch(entries.last())
+        dispatch(entries.last(), answerTouchRequest(actions))
+    }
+
+    /* ------------------------------------------------------------ touch requests ("TA 想让你亲亲 TA 的…") */
+
+    /** Region names painted on the current photo; set by the touch page. Requests for other places are ignored. */
+    var regions: List<String> = emptyList()
+
+    /** The character's open request, if any. */
+    var touchRequest by mutableStateOf<TouchRequest?>(null)
+        private set
+
+    /** The player has seen the request window and dismissed it ("知道了"). */
+    var touchRequestSeen by mutableStateOf(false)
+        private set
+
+    /** The last send missed the request: show its retry line ("好嘛"). */
+    var touchRequestMissed by mutableStateOf(false)
+        private set
+
+    private var offlineReplies = 0
+
+    fun receiveTouchRequest(request: TouchRequest) {
+        if (regions.isNotEmpty() && request.region !in regions) return
+        touchRequest = request
+        touchRequestSeen = false
+        touchRequestMissed = false
+    }
+
+    fun dismissTouchRequest() {
+        touchRequestSeen = true
+        touchRequestMissed = false
+    }
+
+    /** Checks a send against the open request: returns its id when answered (and closes it), or flags a miss. */
+    private fun answerTouchRequest(actions: List<TouchAction>): String? {
+        val request = touchRequest ?: return null
+        return if (request.isFulfilledBy(actions)) {
+            touchRequest = null
+            touchRequestMissed = false
+            request.requestId
+        } else {
+            touchRequestMissed = true
+            null
+        }
+    }
+
+    /** The offline demo asks now and then, so the window can be tried without any service. */
+    private fun maybeOfflineRequest() {
+        offlineReplies++
+        if (regions.isEmpty() || touchRequest != null || offlineReplies % 4 != 0) return
+        val region = regions.random()
+        val action = TouchRequest.Action.entries.random()
+        receiveTouchRequest(TouchRequest("tr_${newId()}", region, action, "不是这里啦，是$region"))
     }
 
     fun sendText(text: String) {
         if (text.isBlank()) return
         entries += ChatEntry(kind = ChatEntry.Kind.USER, text = text.trim(), atMillis = System.currentTimeMillis())
         persist()
-        dispatch(entries.last())
+        dispatch(entries.last(), null)
     }
 
     /** MCP mode hands each send to the bridge (the AI answers when it's listening); the others ask for a reply now. */
-    private fun dispatch(entry: ChatEntry) {
-        if (settings().mode == ConnectionMode.MCP) sendToBridge(entry) else requestReply()
+    private fun dispatch(entry: ChatEntry, fulfills: String?) {
+        if (settings().mode == ConnectionMode.MCP) sendToBridge(entry, fulfills) else {
+            if (fulfills != null) pendingFulfills = fulfills
+            requestReply()
+        }
     }
+
+    /** A request answered by a send that hasn't reached the backend yet. */
+    private var pendingFulfills: String? = null
 
     /* ------------------------------------------------------------ MCP bridge */
 
@@ -132,12 +201,12 @@ class ChatController(
 
     private fun bridgeClient(current: Settings = settings()) = McpBridgeClient(current.mcpBridgeUrl, current.mcpToken)
 
-    private fun sendToBridge(entry: ChatEntry) {
+    private fun sendToBridge(entry: ChatEntry, fulfills: String?) {
         val current = settings()
-        val turn = TurnPayload.fromEntries(listOf(entry), null, "req_${newId()}", MAIN_SESSION, entry.atMillis, current.names)
+        val turn = TurnPayload.fromEntries(listOf(entry), null, "req_${newId()}", MAIN_SESSION, entry.atMillis, current.names, regions, fulfills)
         scope.launch {
             try {
-                val accepted = bridgeClient(current).send(turn.requestId, turn.message, turn.text, touchesJson(turn), turn.sentAtMillis)
+                val accepted = bridgeClient(current).send(turn.requestId, turn.message, turn.text, touchesJson(turn), turn.sentAtMillis, turn.regions, turn.fulfillsRequestId)
                 bridgeSeqs[entry.id] = accepted.seq
                 bridgeState = accepted.state
             } catch (error: CancellationException) {
@@ -203,6 +272,7 @@ class ChatController(
                             if (id !in expiredEntries) expiredEntries += id
                         }
                         is BridgeNotice.Delivered -> Unit
+                        is BridgeNotice.TouchRequested -> receiveTouchRequest(notice.request)
                     }
                     history.saveBridgeNoticeId(noticeKey, notice.id)
                 }
@@ -214,6 +284,8 @@ class ChatController(
     fun clear() {
         job?.cancel()
         entries.clear()
+        touchRequest = null
+        pendingFulfills = null
         deliveredUpTo = null
         scope.launch(disk) { history.clear() }
     }
@@ -226,8 +298,10 @@ class ChatController(
     private fun connector(current: Settings): ChatConnector = when (current.mode) {
         ConnectionMode.OFFLINE -> offline
         ConnectionMode.OPENAI -> OpenAiConnector(current.openAiBaseUrl, current.openAiKey, current.openAiModel)
-        ConnectionMode.WEBHOOK -> CustomBackendConnector(current.backend)
-        // Not built yet; the settings page doesn't let it be chosen.
+        ConnectionMode.WEBHOOK -> CustomBackendConnector(current.backend) { request ->
+            scope.launch(Dispatchers.Main) { receiveTouchRequest(request) }
+        }
+        // Sends go to the bridge instead (see dispatch).
         ConnectionMode.MCP -> offline
     }
 
@@ -254,7 +328,7 @@ class ChatController(
 
     private suspend fun replyOnce() {
         val current = settings()
-        val request = ChatRequest(buildSystemPrompt(current.personaConfig), buildTurns(entries))
+        val request = ChatRequest(buildSystemPrompt(current.personaConfig, regions), buildTurns(entries))
         if (request.turns.isEmpty()) return
         val sentUpTo = entries.lastOrNull()?.id
         val turn = TurnPayload.fromEntries(
@@ -264,6 +338,8 @@ class ChatController(
             sessionId = current.backendSessionId.trim().ifEmpty { MAIN_SESSION },
             sentAtMillis = System.currentTimeMillis(),
             names = current.names,
+            regions = regions,
+            fulfillsRequestId = pendingFulfills,
         )
         if (current.mode == ConnectionMode.WEBHOOK && turn.items.isEmpty()) return
         val reply = ChatEntry(kind = ChatEntry.Kind.CHARACTER, text = "", atMillis = System.currentTimeMillis(), streaming = true)
@@ -276,8 +352,13 @@ class ChatController(
             if (next == null) entries.removeAt(index) else entries[index] = next
         }
         try {
-            val text = connector(current).reply(request, turn) { delta -> update { it.copy(text = it.text + delta) } }
+            val raw = connector(current).reply(request, turn) { delta -> update { it.copy(text = it.text + delta) } }
+            if (turn.fulfillsRequestId == pendingFulfills) pendingFulfills = null
+            // Services without tools ask for touches with a 【请求】 line.
+            val (text, asked) = if (current.mode == ConnectionMode.OPENAI) extractTouchRequest(raw) else raw to null
             update { if (text.isBlank()) null else it.copy(text = text, streaming = false) }
+            asked?.let(::receiveTouchRequest)
+            if (current.mode == ConnectionMode.OFFLINE) maybeOfflineRequest()
             deliveredUpTo = entries.lastOrNull { it.id == reply.id }?.id ?: sentUpTo
         } catch (error: CancellationException) {
             update { null }

@@ -32,7 +32,9 @@
     { "kind": "touch", "touch_id": "t1", "text": "阿青用指尖轻轻碰了一下你的左脸颊。" },
     { "kind": "touch", "touch_id": "t2", "text": "阿青亲了一下你的手。" },
     { "kind": "text", "text": "今天好累" }
-  ]
+  ],
+  "regions": ["左脸颊", "手"],
+  "fulfills_request_id": null
 }
 ```
 
@@ -41,6 +43,8 @@
 - `session_id`：**默认把它当作你原来的主对话**，消息照常进你现有的聊天管道和记忆。只有你有意给 pokepoke 单独开一间时，才按它分开。
 - `request_id`：幂等键。网络重试时会原样再发，同一个 id 必须返回同一个结果（同一个 job）。
 - `type` 为 `"ping"` 时是设置页的连接测试：照常回应一句，但**不要写进记忆**。
+- `regions`：用户在照片上画好的部位名，是角色主动「求亲亲 / 求摸摸」时能指定的地方（见第 3 节）。
+- `fulfills_request_id`：这次发送照着角色的请求做对了时，填那个请求的 `request_id`，否则为 `null`。
 
 回应可以是下面三种之一，App 按 `Content-Type` 自动识别：
 
@@ -96,6 +100,7 @@ data: {"seq":4,"type":"done"}
 | `final` | 完整回复（`text`），以它为准 |
 | `error` | 出错，`error` 或 `text` 里写原因 |
 | `done` | 结束 |
+| `touch_request` | 可选：角色主动求亲亲 / 求摸摸（见第 3 节），不影响回复本身 |
 
 - `seq` 从 1 开始、每个任务内连续递增。`after_seq=N` 表示只要 `seq > N` 的事件。
 - 每 ~15 秒发一行注释（`: keep-alive`）当心跳。App 30 秒收不到任何字节就当断线，带上已收到的最大 `seq` 重连，所以**重连时不能重复发已经发过的事件**。
@@ -121,6 +126,14 @@ data: {"seq":4,"type":"done"}
 ```
 
 **主动消息**：`features.session_stream` 为 `true` 时，App 会订阅 `GET {base}/stream?after_seq=N`（SSE，心跳同上），收到 `{"seq": 7, "type": "message", "text": "在干嘛"}` 就显示成 TA 主动发来的消息。这条流只放主动消息，不要重复放任务回复。
+
+**求亲亲 / 求摸摸**：任务事件流、`POST` 直接返回的流或主动消息流里都可以放一条
+
+```json
+{ "seq": 5, "type": "touch_request", "request_id": "tr_1", "region": "左脸颊", "action": "kiss", "retry_reply": "不是这里啦，是左脸颊" }
+```
+
+`action` 是 `kiss`（亲亲）或 `touch`（摸摸）；`region` 必须是请求里 `regions` 中的一个，否则 App 不显示；`request_id` 可省略。App 会弹出「TA 想让你亲亲 TA 的左脸颊」，用户在那里做了对应的动作并发送时，那次提交带 `fulfills_request_id`；做错了，App 显示 `retry_reply`。
 
 **协议版本**：响应里可以带 `"min_protocol": 2` 表示需要更新的 App；App 会提示用户更新。
 
@@ -151,5 +164,7 @@ data: {"seq":4,"type":"done"}
    {"type":"final","text":...} 和 {"type":"done"}。
 4. 回复里的换行会被拆成多个气泡，按我原来角色说话的习惯分行即可。
 5. 加 GET /pokepoke/ping 返回 {"ok":true,"protocol":1}。
+6. （可选）想让角色主动求亲亲 / 求摸摸时，在事件流里发 {"type":"touch_request","region":<regions 里的一个>,
+   "action":"kiss"或"touch","retry_reply":<没碰对时说的话>}；用户照做后的那次提交会带 fulfills_request_id。
 完成后告诉我在 pokepoke 里该填的接口地址和 Token。
 ```

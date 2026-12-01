@@ -89,9 +89,15 @@ public struct TurnPayload: Hashable, Sendable {
     public var sentAtMillis: Int64
     public var names: Names
     public var items: [TurnItem]
+    /// Names of the regions painted on the current photo: the places the character may ask to be touched.
+    public var regions: [String]
+    /// Set when this send answers the character's touch request.
+    public var fulfillsRequestId: String?
 
-    public init(requestId: String, sessionId: String, sentAtMillis: Int64, names: Names, items: [TurnItem]) {
+    public init(requestId: String, sessionId: String, sentAtMillis: Int64, names: Names, items: [TurnItem],
+                regions: [String] = [], fulfillsRequestId: String? = nil) {
         self.requestId = requestId; self.sessionId = sessionId; self.sentAtMillis = sentAtMillis; self.names = names; self.items = items
+        self.regions = regions; self.fulfillsRequestId = fulfillsRequestId
     }
 
     public var touches: [(action: TouchAction, promptText: String, noticeText: String)] {
@@ -117,7 +123,8 @@ public struct TurnPayload: Hashable, Sendable {
     }
 
     /// The items after the entry `deliveredUpTo` (all when nil): what the backend hasn't seen yet.
-    public static func fromEntries(_ entries: [ChatEntry], deliveredUpTo: String?, requestId: String, sessionId: String, sentAtMillis: Int64, names: Names) -> TurnPayload {
+    public static func fromEntries(_ entries: [ChatEntry], deliveredUpTo: String?, requestId: String, sessionId: String, sentAtMillis: Int64, names: Names,
+                                   regions: [String] = [], fulfillsRequestId: String? = nil) -> TurnPayload {
         var start = 0
         if let id = deliveredUpTo { start = (entries.firstIndex { $0.id == id } ?? -1) + 1 }
         let items: [TurnItem] = entries.dropFirst(max(start, 0)).flatMap { entry -> [TurnItem] in
@@ -133,11 +140,12 @@ public struct TurnPayload: Hashable, Sendable {
             default: return []
             }
         }
-        return TurnPayload(requestId: requestId, sessionId: sessionId, sentAtMillis: sentAtMillis, names: names, items: items)
+        return TurnPayload(requestId: requestId, sessionId: sessionId, sentAtMillis: sentAtMillis, names: names, items: items,
+                           regions: regions, fulfillsRequestId: fulfillsRequestId)
     }
 }
 
-public func buildSystemPrompt(_ persona: Persona) -> String {
+public func buildSystemPrompt(_ persona: Persona, regions: [String] = []) -> String {
     let n = persona.names
     let trimmed = persona.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     let base = trimmed.isEmpty ? "你是\(n.character)，正在和\(n.user)聊天。" : trimmed
@@ -148,7 +156,7 @@ public func buildSystemPrompt(_ persona: Persona) -> String {
     以「【触碰】」开头的消息是\(n.user)刚刚做的动作，按动作发生在你身上来回应：说出你的感受和反应，不要复述动作本身。
     其他消息是\(n.user)打字说的话。
     用口语、简短地回复，像发消息一样。每一行会显示成一个单独的气泡，一次回复一到四行。不要用 Markdown，不要写旁白括号以外的说明。
-    """
+    """ + { let extra = touchRequestInstructions(n, regions: regions); return extra.isEmpty ? "" : "\n" + extra }()
 }
 
 /// The conversation as alternating user / assistant turns, recent part only.
@@ -175,5 +183,5 @@ public func buildTurns(_ entries: [ChatEntry], maxEntries: Int = 60, maxChars: I
 public func bubbleTexts(_ text: String) -> [String] {
     text.split(separator: "\n", omittingEmptySubsequences: false)
         .map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty }
+        .filter { !$0.isEmpty && !isTouchRequestLine($0) }
 }

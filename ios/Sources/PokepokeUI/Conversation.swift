@@ -14,7 +14,7 @@ struct ConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let state = chat.bridgeState {
-                BridgeStatusBar(state: state, unansweredText: chat.unansweredText)
+                BridgeStatusBar(state: state, unansweredText: chat.unansweredText, wakeTargets: chat.settings.mcpWakeTargets)
                     .padding(.top, 8).padding(.horizontal, 12)
             }
             ScrollViewReader { proxy in
@@ -144,6 +144,7 @@ private struct TypingStars: View {
 private struct BridgeStatusBar: View {
     let state: BridgeState
     let unansweredText: () -> String
+    let wakeTargets: [String]
     @State private var notice: String?
 
     private let kickoff = "来 pokepoke 陪我：调用 poke_converse 等我，收到后回应，再继续调用它（每次带上 ack_seq）。"
@@ -165,10 +166,14 @@ private struct BridgeStatusBar: View {
                     }
                     .frame(maxWidth: .infinity)
                     .buttonStyle(GlassChip(accent: Glass.ink.opacity(0.55), text: Glass.ink.opacity(0.85)))
-                    Button("唤醒 Claude") { wake("https://claude.ai/new?q=") }
-                        .frame(maxWidth: .infinity).buttonStyle(GlassChip())
-                    Button("唤醒 GPT") { wake("https://chatgpt.com/?q=") }
-                        .frame(maxWidth: .infinity).buttonStyle(GlassChip())
+                    if wakeTargets.contains("claude") {
+                        Button("唤醒 Claude") { wake("https://claude.ai/new?q=") }
+                            .frame(maxWidth: .infinity).buttonStyle(GlassChip())
+                    }
+                    if wakeTargets.contains("gpt") {
+                        Button("唤醒 GPT") { wake("https://chatgpt.com/?q=") }
+                            .frame(maxWidth: .infinity).buttonStyle(GlassChip())
+                    }
                 }
             }
             if let notice { Text(notice).font(.system(size: 11, design: .serif)).foregroundStyle(Glass.accent.opacity(0.92)) }
