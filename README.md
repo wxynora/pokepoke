@@ -2,7 +2,11 @@
 
 隔着屏幕碰一碰 TA。
 
-pokepoke 是一个安卓 App：放一张照片铺满屏幕，用手、羽毛、软鞭、捏去触碰它，甚至可以把手机贴到嘴边亲一下。每个动作都会变成一句话发给「TA」，TA 会回应你。TA 可以是内置的离线演示，也可以接上你自己的 AI。
+pokepoke 是一个安卓 App：放一张照片铺满屏幕，用手、羽毛、软鞭、捏去触碰它，甚至可以把手机贴到嘴边亲一下。每个动作都会变成一句话发给「TA」，TA 会回应你，也会主动求你亲亲、摸摸。TA 可以是内置的离线演示，也可以接上你自己的 AI。
+
+[`ios/`](ios) 里有功能相同的 SwiftUI 版本（四种连接方式、求亲亲都已接上），可以作为 Swift Package 放进自己的 App。
+
+最新版本：**0.1.3**，在 [Releases](https://github.com/wxynora/pokepoke/releases) 下载 APK。
 
 > **源码公开，禁止商用。** 本项目采用 [PolyForm Noncommercial 1.0.0](LICENSE) 许可证：可以自由阅读、修改、个人使用和非商业分享；不得用于任何商业目的。这不是 OSI 定义下的「开源」许可证。
 
@@ -16,6 +20,7 @@ pokepoke 是一个安卓 App：放一张照片铺满屏幕，用手、羽毛、�
 - **鞭痕和捏红**：软鞭抽过的地方会顺着挥动方向留下一道泛红的鞭痕，并且被抽的部位会弹一下；捏过的地方会泛起一小片红晕。痕迹只出现在涂过的部位上，慢慢浮现，大约 45 秒后淡去。
 - **热力图**：每张图记录被碰过的位置，可以看哪里碰得最多、每个部位被碰了几次。只存在本机。
 - **待发动作列表**：动作先排队，带道具图标，可以单独删掉，攒够了一起发送。
+- **TA 主动求亲亲 / 求摸摸**：TA 会请求你亲亲或摸摸照片上的某个部位，触摸页弹出「TA 想让你亲亲 TA 的左脸颊」。之后每一下触碰都会马上判断：碰对了（亲亲要在那里亲吻；摸摸是用手或捏碰到那里）自动发出去，TA 接着回应；碰错了地方，立刻弹出 TA 事先想好的那句话（比如「不是这里啦」）。TA 只会求你涂过、起过名字的部位。
 - **对话层**：回复一条条弹出成气泡，自动跟随到底部；底部是「继续触碰｜输入框｜发送」。
 - **聊天记录**：消息、回复和触碰记录保存在本机（`files/chat/history.json`），重新打开 App 还在；最近的一部分（最多 60 条、约 12000 字）会作为上下文发给在线 AI，让 TA 记得聊过什么。设置里可以清空。
 
@@ -25,10 +30,10 @@ pokepoke 是一个安卓 App：放一张照片铺满屏幕，用手、羽毛、�
 
 | 方式 | 需要填 | 说明 |
 |---|---|---|
-| 离线演示 | 什么都不用 | 内置几组回复，按你做的动作轮流说。装上就能玩。 |
-| OpenAI 兼容接口 | 地址、Key、模型 | 默认填好 [OpenRouter](https://openrouter.ai) 的地址，一个 Key 就能用很多家模型；也可以换成 DeepSeek、本地 Ollama 等任何支持 `/chat/completions`（流式）的服务。 |
-| 自建后端 | 接口地址、Token（可选） | 接进你自己的聊天后端，TA 用你原来的人设、对话和记忆回应。支持异步任务 + 事件流断线续接，也支持直接流式或直接 JSON。协议见 [`docs/custom-backend.md`](docs/custom-backend.md)，里面附了一段可以直接交给 AI 帮你接的说明。 |
-| MCP 桥接 | 桥接地址、配对 Token | 让你常用的 AI 来回应，用它原来的对话和记忆。桥接程序在 [`mcp-bridge/`](mcp-bridge)，按 AI 客户端选跑法：手机上的 Cherry Studio 等本地客户端——桥接跑在同一台手机的 Termux 里（一条命令装好）；claude.ai / Claude App / ChatGPT——一键部署到你自己的 Cloudflare（免费）；也可以跑在电脑或服务器上。见 [`docs/mcp-bridge.md`](docs/mcp-bridge.md)。对话页有绿 / 黄 / 灰状态灯，AI 不在时可以一键唤醒。 |
+| 离线演示 | 什么都不用 | 内置几组回复，按你做的动作轮流说；涂过部位后，大约每 4 次回复会求你一次亲亲 / 摸摸。装上就能玩。 |
+| OpenAI 兼容接口 | 地址、Key、模型 | 默认填好 [OpenRouter](https://openrouter.ai) 的地址，一个 Key 就能用很多家模型；也可以换成 DeepSeek、本地 Ollama 等任何支持 `/chat/completions`（流式）的服务。涂过的部位会写进系统提示，模型想求亲亲时单独写一行 `【请求】亲亲|部位|没碰对时说的话`，这一行不会显示出来。 |
+| 自建后端 | 接口地址、Token（可选） | 接进你自己的聊天后端，TA 用你原来的人设、对话和记忆回应。支持异步任务 + 事件流断线续接，也支持直接流式或直接 JSON。协议见 [`docs/custom-backend.md`](docs/custom-backend.md)，里面附了一段可以直接交给 AI 帮你接的说明。后端想让 TA 求亲亲时，在事件流里发一条 `touch_request` 就行。 |
+| MCP 桥接 | 桥接地址、配对 Token | 让你常用的 AI 来回应，用它原来的对话和记忆。桥接程序在 [`mcp-bridge/`](mcp-bridge)，按 AI 客户端选跑法：手机上的 Cherry Studio 等本地客户端——桥接跑在同一台手机的 Termux 里（一条命令装好）；claude.ai / Claude App / ChatGPT——一键部署到你自己的 Cloudflare（免费）；也可以跑在电脑或服务器上。见 [`docs/mcp-bridge.md`](docs/mcp-bridge.md)。对话页有绿 / 黄 / 灰状态灯，AI 不在时可以一键唤醒。AI 用 `poke_request_touch` 工具求亲亲 / 求摸摸。 |
 
 API Key 用安卓系统密钥库（Android Keystore）里的 AES 密钥加密后保存在本机，App 关闭了云备份和设备迁移。请求从手机直接发往你填写的服务，没有任何中转服务器。
 
@@ -55,6 +60,10 @@ API Key 用安卓系统密钥库（Android Keystore）里的 AES 密钥加密后
 
 产物在 `app/build/outputs/apk/debug/app-debug.apk`。最低支持 Android 8.0（API 26）。
 
+发布版用 `./gradlew :app:assembleRelease`（开启混淆），产物 `app/build/outputs/apk/release/app-release-unsigned.apk` 需要自己用 `zipalign` + `apksigner` 签名。Releases 里的 APK 从 v0.1.2 起用同一个证书签名，可以直接覆盖升级；装过 v0.1.1 的需要先卸载。
+
+iOS 版见 [`ios/README.md`](ios/README.md)。
+
 ## 目录结构
 
 ```
@@ -67,6 +76,7 @@ pokepoke/
 │       ├── Region.kt             # 涂抹出来的部位和命中判断
 │       ├── Heatmap.kt            # 热力图网格、部位排行
 │       ├── Chat.kt               # 对话条目、系统提示、连接方式接口
+│       ├── TouchRequest.kt       # TA 主动求亲亲 / 求摸摸：请求、判定、【请求】行解析
 │       └── OfflineDemo.kt        # 离线演示
 ├── app/                          # 安卓 App（Jetpack Compose）
     └── src/main/java/app/pokepoke/
@@ -78,16 +88,18 @@ pokepoke/
             ├── Glass.kt          # 玻璃面板、线条图标、按钮
             ├── touch/            # 触摸页、道具栏、振动/音效/形变、裁剪、对话层
             └── settings/         # 设置页
+├── ios/                          # SwiftUI 版：PokepokeKit（逻辑与连接）+ PokepokeUI（触摸页）+ 示例 App
 ├── mcp-bridge/                   # MCP 桥接（Termux / Cloudflare Workers / Node，自己部署）
 └── docs/                         # 自建后端协议、MCP 桥接说明
 ```
 
-`core` 不依赖安卓，以后加 iOS 时可以直接给它增加 iOS 目标复用。
+`core` 不依赖安卓。iOS 版的 `PokepokeKit` 是同一套逻辑和协议的 Swift 版本，两边的数据格式和接口完全一致。
 
 ## 还没做的
 
-- iOS 版（`ios/` 里是实验中的 SwiftUI 版本，功能还不全）
+- iOS 版还没在 iPhone 真机上试过，界面部分靠 GitHub 上的 CI 编译检查；没有上架
 - 自建后端和 MCP 桥接还没在真实环境里长时间跑过；唤醒链接在各家官方 App 里能否预填因版本而异
+- 求亲亲 / 求摸摸还没让真实的 Claude、ChatGPT 或自建后端长时间用过
 - 完整文档
 
 ## 第三方资源
