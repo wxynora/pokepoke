@@ -12,7 +12,7 @@ let package = Package(
         // Pure logic: gestures, kiss detection, regions, heatmap, chat payloads, connectors. No UIKit.
         .target(name: "PokepokeKit"),
         // SwiftUI touch surface built on PokepokeKit.
-        .target(name: "PokepokeUI", dependencies: ["PokepokeKit"]),
+        .target(name: "PokepokeUI", dependencies: ["PokepokeKit"], resources: [.process("Resources")]),
         .testTarget(name: "PokepokeKitTests", dependencies: ["PokepokeKit"]),
     ]
 )

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -219,7 +220,56 @@ fun GlassTextButton(
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = leaningSerif(14.sp, if (enabled) color else color.copy(alpha = .35f)))
+        Text(
+            label,
+            style = leaningSerif(14.sp, if (enabled) color else color.copy(alpha = .35f)),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Compact framed action chip in the same square-glass language as [GlassPill], for secondary/danger actions
+ * that should clearly read as tappable buttons without wrapping awkwardly.
+ */
+@Composable
+fun GlassChipButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Color = Rose,
+    textColor: Color = accent,
+    fontSize: TextUnit = 12.sp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val alpha = if (enabled) 1f else .35f
+    Box(
+        modifier.heightIn(min = 34.dp)
+            .pressScale(interaction, .95f)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        accent.copy(alpha = (if (pressed) .22f else .11f) * alpha),
+                        accent.copy(alpha = (if (pressed) .11f else .04f) * alpha),
+                    ),
+                ),
+            )
+            .border(.6.dp, accent.copy(alpha = (if (pressed) .85f else .52f) * alpha))
+            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = leaningSerif(fontSize, textColor.copy(alpha = textColor.alpha * alpha), spacing = .6.sp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

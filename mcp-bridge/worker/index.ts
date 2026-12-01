@@ -13,6 +13,7 @@ export interface Env {
   /** Pairing token: `wrangler secret put POKEPOKE_TOKEN` (the Deploy button asks for it). */
   POKEPOKE_TOKEN?: string;
   POKEPOKE_TTL?: string;
+  POKEPOKE_GRACE?: string;
   POKEPOKE_WAIT?: string;
 }
 
@@ -30,6 +31,7 @@ export class BridgeRoom extends DurableObject<Env> {
     super(ctx, env);
     this.room = new Room({
       ttlMs: Number(env.POKEPOKE_TTL ?? "600") * 1000,
+      graceMs: Math.max(5, Number(env.POKEPOKE_GRACE ?? "60")) * 1000,
       onChange: () => this.queueSave(),
     });
     ctx.blockConcurrencyWhile(async () => {

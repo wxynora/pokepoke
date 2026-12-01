@@ -68,7 +68,9 @@ class McpBridgeClient(private val baseUrl: String, private val token: String) {
         withContext(Dispatchers.IO) {
             var last = afterId
             var backoff = 0
+            var everConnected = false
             while (isActive) {
+                var failed = false
                 try {
                     val request = authorized(Request.Builder().url(url("app/stream", "after" to last.toString()))
                         .header("Accept", "text/event-stream")).get().build()
@@ -79,6 +81,7 @@ class McpBridgeClient(private val baseUrl: String, private val token: String) {
                             call.execute().use { response ->
                                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                                 backoff = 0
+                                everConnected = true
                                 val source = response.body!!.source()
                                 while (true) {
                                     val line = source.readUtf8Line() ?: break
@@ -108,10 +111,15 @@ class McpBridgeClient(private val baseUrl: String, private val token: String) {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: IOException) {
+                    failed = true
                     backoff++
                 }
-                onState(BridgeState.OFFLINE)
-                delay((1_000L shl backoff.coerceIn(0, 4)).coerceAtMost(15_000L))
+                // A clean EOF or the first hiccup reconnects right away without flashing grey/offline.
+                if (!everConnected || (failed && backoff >= 2)) {
+                    onState(BridgeState.OFFLINE)
+                }
+                val waitMs = if (!failed && backoff == 0) 300L else (1_000L shl backoff.coerceIn(0, 4)).coerceAtMost(15_000L)
+                delay(waitMs)
             }
         }
 
@@ -149,7 +157,7 @@ class McpBridgeClient(private val baseUrl: String, private val token: String) {
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
-        private val streamClient = client.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
+        private val streamClient = client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
 
         fun parseState(value: String): BridgeState = when (value.uppercase()) {
             "LISTENING" -> BridgeState.LISTENING

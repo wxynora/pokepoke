@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pokepoke.connect.BridgeState
 import app.pokepoke.core.ChatEntry
-import app.pokepoke.ui.GlassTextButton
+import app.pokepoke.ui.GlassChipButton
 import androidx.compose.ui.platform.LocalContext
 import app.pokepoke.core.bubbleTexts
 import app.pokepoke.ui.GlassEdge
@@ -423,8 +423,14 @@ private fun BridgeStrip(state: BridgeState, unansweredText: () -> String, modifi
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
             .onFailure { toast = "打不开，开场白已复制" }
     }
-    Column(modifier.glassFrame().padding(start = 26.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        modifier.glassFrame().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             BridgeDot(state)
             Text(
                 when (state) {
@@ -434,19 +440,42 @@ private fun BridgeStrip(state: BridgeState, unansweredText: () -> String, modifi
                     BridgeState.OFFLINE -> "连不上桥接，看看电脑上的桥接还开着吗"
                 },
                 Modifier.padding(start = 8.dp).weight(1f),
-                style = leaning(12.sp, Ink.copy(alpha = .8f)),
+                style = leaning(12.sp, Ink.copy(alpha = .84f)),
+                lineHeight = 17.sp,
             )
         }
         if (state == BridgeState.IDLE) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                GlassTextButton("复制动作", {
-                    val text = unansweredText()
-                    if (text.isBlank()) toast = "还没有要复制的动作" else copy(text, "已复制，可以粘贴到 AI 客户端")
-                })
-                GlassTextButton("唤醒 Claude", { wake("https://claude.ai/new?q=") }, color = Pink)
-                GlassTextButton("唤醒 ChatGPT", { wake("https://chatgpt.com/?q=") }, color = Pink)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassChipButton(
+                    label = "复制动作",
+                    onClick = {
+                        val text = unansweredText()
+                        if (text.isBlank()) toast = "还没有要复制的动作" else copy(text, "已复制，可以粘贴到 AI 客户端")
+                    },
+                    modifier = Modifier.weight(1f),
+                    accent = Ink.copy(alpha = .55f),
+                    textColor = Ink.copy(alpha = .85f),
+                )
+                GlassChipButton(
+                    label = "唤醒 Claude",
+                    onClick = { wake("https://claude.ai/new?q=") },
+                    modifier = Modifier.weight(1f),
+                    accent = Pink,
+                    textColor = Pink,
+                )
+                GlassChipButton(
+                    label = "唤醒 GPT",
+                    onClick = { wake("https://chatgpt.com/?q=") },
+                    modifier = Modifier.weight(1f),
+                    accent = Pink,
+                    textColor = Pink,
+                )
             }
         }
-        toast?.let { Text(it, Modifier.padding(top = 2.dp), style = leaning(11.sp, Rose.copy(alpha = .9f))) }
+        toast?.let { Text(it, style = leaning(11.sp, Rose.copy(alpha = .92f))) }
     }
 }

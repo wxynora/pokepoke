@@ -131,8 +131,8 @@ test("converse returns waiting after the soft timeout, then RECONNECTING for the
   assert.deepEqual(states, ["LISTENING", "RECONNECTING", "IDLE"]);
 });
 
-test("an event sent during the grace period is picked up by the next call", async () => {
-  const { clock, room: r } = room();
+test("an event sent during the grace period is picked up by the next call, staying RECONNECTING while the AI replies", async () => {
+  const { clock, room: r } = room({ graceMs: 15_000 });
   const call = r.converse({ waitMs: 45_000 });
   await clock.advance(45_000);
   await call;
@@ -140,7 +140,27 @@ test("an event sent during the grace period is picked up by the next call", asyn
   const next = await r.converse({ waitMs: 45_000 });
   assert.equal(next.status, "events");
   assert.deepEqual(next.events.map((e) => e.message), ["during grace"]);
+  assert.equal(r.state, "RECONNECTING");
+  await clock.advance(15_001);
   assert.equal(r.state, "IDLE");
+});
+
+test("receiving an event while waiting enters RECONNECTING grace instead of snapping to IDLE", async () => {
+  const { clock, room: r } = room({ graceMs: 60_000 });
+  const states: string[] = [];
+  r.onState((s) => states.push(s));
+  const call = r.converse({ waitMs: 45_000 });
+  await flush();
+  assert.equal(r.state, "LISTENING");
+  r.addEvent({ message: "poke" });
+  const result = await call;
+  assert.equal(result.status, "events");
+  assert.equal(r.state, "RECONNECTING");
+  await clock.advance(30_000);
+  assert.equal(r.state, "RECONNECTING");
+  await clock.advance(30_001);
+  assert.equal(r.state, "IDLE");
+  assert.deepEqual(states, ["LISTENING", "RECONNECTING", "IDLE"]);
 });
 
 test("a waiting call returns as soon as an event arrives", async () => {

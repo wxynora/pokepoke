@@ -12,6 +12,13 @@ targets:
     type: application
     platform: iOS
     sources: [Sources]
+    info:
+      path: Info.plist
+      properties:
+        # Like Android's usesCleartextTraffic: a bridge or backend on the LAN / Tailscale is often plain http.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
     dependencies:
       - package: PokepokeKit
         product: PokepokeUI

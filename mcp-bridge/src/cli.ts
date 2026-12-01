@@ -30,10 +30,11 @@ const port = Number(option("port", process.env.PORT ?? "8787"));
 const onPhone = process.platform === "android";
 const host = option("host", process.env.HOST ?? (onPhone ? "127.0.0.1" : "0.0.0.0"))!;
 const ttlSec = Number(option("ttl", process.env.POKEPOKE_TTL ?? "600"));
+const graceSec = Math.max(5, Number(option("grace", process.env.POKEPOKE_GRACE ?? "60")));
 const waitSec = Math.min(55, Math.max(5, Number(option("wait", process.env.POKEPOKE_WAIT ?? "45"))));
 const token = option("token", process.env.POKEPOKE_TOKEN) ?? storedToken();
 
-const room = new Room({ ttlMs: ttlSec * 1000 });
+const room = new Room({ ttlMs: ttlSec * 1000, graceMs: graceSec * 1000 });
 setInterval(() => room.sweep(), 5_000).unref();
 
 const toolOptions = { defaultWaitSec: waitSec, maxWaitSec: 55 };

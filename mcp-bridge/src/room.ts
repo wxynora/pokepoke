@@ -130,7 +130,7 @@ export class Room {
 
   constructor(options: RoomOptions = {}) {
     this.ttlMs = options.ttlMs ?? 600_000;
-    this.graceMs = options.graceMs ?? 15_000;
+    this.graceMs = options.graceMs ?? 60_000;
     this.clock = options.clock ?? systemClock;
     this.noticeLimit = options.noticeLog ?? 500;
     this.onChange = options.onChange ?? (() => {});
@@ -239,7 +239,10 @@ export class Room {
   /** Shows a reply on the phone. */
   reply(text: string): void {
     const trimmed = text.trim();
-    if (trimmed) this.notify({ kind: "reply", text: trimmed, at: this.clock.now() });
+    if (trimmed) {
+      this.notify({ kind: "reply", text: trimmed, at: this.clock.now() });
+      if (!this.waiter) this.startGrace();
+    }
   }
 
   /** Non-blocking: acknowledge, then take whatever is fresh. */
@@ -247,6 +250,7 @@ export class Room {
     this.ack(ackSeq);
     const dropped = this.sweep();
     const events = this.take(ackSeq);
+    if (!this.waiter) this.startGrace();
     return { status: events.length ? "events" : "waiting", events, last_seq: this.lastSeq, dropped_expired_count: dropped };
   }
 
@@ -263,8 +267,8 @@ export class Room {
     let dropped = this.sweep();
     let events = this.take(args.ackSeq);
     if (events.length) {
-      this.endGrace();
-      this.emitState();
+      // The AI is about to generate a reply to these events and call poke_converse again.
+      this.startGrace();
       return { status: "events", events, last_seq: this.lastSeq, dropped_expired_count: dropped };
     }
     const outcome = await new Promise<"event" | "timeout" | "superseded">((resolve) => {
@@ -284,7 +288,8 @@ export class Room {
     }
     dropped += this.sweep();
     events = this.take(args.ackSeq);
-    this.emitState();
+    // Keep the dot yellow (RECONNECTING) while the AI thinks and replies, instead of snapping straight to IDLE.
+    this.startGrace();
     return { status: events.length ? "events" : "waiting", events, last_seq: this.lastSeq, dropped_expired_count: dropped };
   }
 

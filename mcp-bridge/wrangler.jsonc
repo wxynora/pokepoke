@@ -13,6 +13,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BridgeRoom"] }],
   "vars": {
     "POKEPOKE_TTL": "600",
+    "POKEPOKE_GRACE": "60",
     "POKEPOKE_WAIT": "45"
   },
   "observability": { "enabled": true }

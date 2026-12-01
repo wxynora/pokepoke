@@ -63,6 +63,7 @@ import app.pokepoke.core.TurnRole
 import app.pokepoke.core.buildSystemPrompt
 import app.pokepoke.data.ConnectionMode
 import app.pokepoke.data.Settings
+import app.pokepoke.ui.GlassChipButton
 import app.pokepoke.ui.GlassPill
 import app.pokepoke.ui.GlassTextButton
 import app.pokepoke.ui.IconAction
@@ -234,15 +235,26 @@ fun SettingsPage(initial: Settings, onDone: (Settings) -> Unit, onClearChat: () 
             }
 
             Section("聊天记录") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (cleared) "已清空" else "保存在这台手机上，重新打开 App 也还在",
-                        Modifier.weight(1f),
-                        style = leaning(13.sp, Ink.copy(alpha = .7f)),
-                    )
-                    GlassTextButton("清空聊天记录", { confirmClear = true }, enabled = !cleared, color = Pink)
-                }
+                Text(
+                    if (cleared) "已清空这台手机上的聊天记录" else "保存在这台手机上，重新打开 App 也还在",
+                    style = leaning(13.sp, Ink.copy(alpha = .75f)),
+                    lineHeight = 19.sp,
+                )
                 Hint("最近的一部分记录会随每次请求发给 AI，让 TA 记得聊过什么。")
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassChipButton(
+                        label = if (cleared) "已清空" else "清空聊天记录",
+                        onClick = { confirmClear = true },
+                        enabled = !cleared,
+                        accent = Pink,
+                        textColor = Pink,
+                        fontSize = 13.sp,
+                    )
+                }
             }
             Spacer(Modifier.height(24.dp))
         }

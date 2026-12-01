@@ -8,6 +8,7 @@ enum Glass {
                                      startPoint: .topLeading, endPoint: .bottomTrailing)
     static let hairline = Color(red: 0.965, green: 0.89, blue: 0.855).opacity(0.6)
     static let accent = Color(red: 0.97, green: 0.66, blue: 0.78)
+    static let ink = Color(red: 1.0, green: 0.96, blue: 0.94)
 }
 
 struct GlassFrame: ViewModifier {
@@ -37,6 +38,34 @@ struct Spark: Shape {
         p.addQuadCurve(to: CGPoint(x: c.x - rad, y: c.y), control: CGPoint(x: c.x - k, y: c.y + k))
         p.addQuadCurve(to: CGPoint(x: c.x, y: c.y - rad), control: CGPoint(x: c.x - k, y: c.y - k))
         return p
+    }
+}
+
+/// Android's `GlassChipButton`: a compact framed chip in the square-glass language, for secondary / danger actions
+/// that must read as tappable without wrapping. Faint vertical wash of the accent, hairline border, one line.
+struct GlassChip: ButtonStyle {
+    var accent: Color = Glass.accent
+    var text: Color? = nil
+    var fontSize: CGFloat = 12
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let alpha: Double = enabled ? 1 : 0.35
+        return configuration.label
+            .font(.system(size: fontSize, design: .serif))
+            .tracking(0.6)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .foregroundStyle((text ?? accent).opacity(alpha))
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .frame(minHeight: 34)
+            .background(LinearGradient(colors: [accent.opacity((pressed ? 0.22 : 0.11) * alpha),
+                                                accent.opacity((pressed ? 0.11 : 0.04) * alpha)],
+                                       startPoint: .top, endPoint: .bottom))
+            .overlay(Rectangle().strokeBorder(accent.opacity((pressed ? 0.85 : 0.52) * alpha), lineWidth: 0.6))
+            .scaleEffect(pressed ? 0.95 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.45), value: pressed)
     }
 }
 

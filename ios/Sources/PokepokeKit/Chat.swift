@@ -17,6 +17,31 @@ public struct ChatEntry: Hashable, Codable, Sendable, Identifiable {
         self.id = id; self.kind = kind; self.text = text; self.atMillis = atMillis
         self.streaming = streaming; self.promptText = promptText; self.touches = touches
     }
+
+    private enum CodingKeys: String, CodingKey { case id, kind, text, atMillis, at, streaming, promptText, prompt, touches }
+
+    /// Older Android/iOS history used `at` and omitted the optional fields. Keep those files readable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? newId()
+        kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .error
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        atMillis = try c.decodeIfPresent(Int64.self, forKey: .atMillis) ?? (try c.decodeIfPresent(Int64.self, forKey: .at)) ?? 0
+        streaming = try c.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
+        promptText = try c.decodeIfPresent(String.self, forKey: .promptText) ?? (try c.decodeIfPresent(String.self, forKey: .prompt))
+        touches = try c.decodeIfPresent([TouchAction].self, forKey: .touches) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(text, forKey: .text)
+        try c.encode(atMillis, forKey: .atMillis)
+        try c.encode(streaming, forKey: .streaming)
+        try c.encodeIfPresent(promptText, forKey: .promptText)
+        if !touches.isEmpty { try c.encode(touches, forKey: .touches) }
+    }
 }
 
 public struct Persona: Hashable, Codable, Sendable {
@@ -48,6 +73,8 @@ public protocol ChatConnector: Sendable {
 
 /// Default session: the backend's main conversation.
 public let mainSession = "main"
+/// Android names this constant `MAIN_SESSION`; keep the alias for protocol parity.
+public let MAIN_SESSION = mainSession
 
 /// One new thing the player did since the last reply, in order.
 public enum TurnItem: Hashable, Sendable {
@@ -65,6 +92,13 @@ public struct TurnPayload: Hashable, Sendable {
 
     public init(requestId: String, sessionId: String, sentAtMillis: Int64, names: Names, items: [TurnItem]) {
         self.requestId = requestId; self.sessionId = sessionId; self.sentAtMillis = sentAtMillis; self.names = names; self.items = items
+    }
+
+    public var touches: [(action: TouchAction, promptText: String, noticeText: String)] {
+        items.compactMap { item in
+            if case .touch(let action, let prompt, let notice) = item { return (action, prompt, notice) }
+            return nil
+        }
     }
 
     public var message: String {
