@@ -54,8 +54,9 @@ class OpenAiConnector(
                 // Some services (OpenRouter among them) report failures inside the stream.
                 json.optJSONObject("error")?.let { throw IOException(it.optString("message").ifBlank { "服务返回错误" }) }
                 val choice = json.optJSONArray("choices")?.optJSONObject(0) ?: continue
-                val delta = choice.optJSONObject("delta")?.optString("content").orEmpty()
-                    .ifEmpty { choice.optJSONObject("message")?.optString("content").orEmpty() }
+                // Android's optString coerces JSON null and other non-text values to strings.
+                val delta = (choice.optJSONObject("delta")?.opt("content") as? String).orEmpty()
+                    .ifEmpty { (choice.optJSONObject("message")?.opt("content") as? String).orEmpty() }
                 if (delta.isNotEmpty()) {
                     full.append(delta)
                     onDelta(delta)
