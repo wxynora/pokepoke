@@ -67,7 +67,7 @@ public struct PokepokeView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
-                if let request = chat.touchRequest, showRequest, !talking {
+                if let request = chat.touchRequest, showRequest {
                     TouchRequestWindow(
                         message: chat.touchRequestMissed ? request.retryReply : request.message(chat.settings.effectiveNames),
                         button: chat.touchRequestMissed ? "好嘛" : "知道了"
@@ -90,6 +90,7 @@ public struct PokepokeView: View {
         .onChange(of: regionNames) { names in chat.regions = names }
         // Leave the conversation first, then the window shows over the photo.
         .onChange(of: showRequest) { show in if show { withAnimation(.easeOut(duration: 0.2)) { talking = false } } }
+        .onChange(of: talking) { open in if open && showRequest { talking = false } }
         .sheet(isPresented: Binding(get: { cropImage != nil }, set: { if !$0 { cropImage = nil } })) {
             if let cropImage {
                 ImageCropView(image: cropImage, onCancel: { self.cropImage = nil }) { data in
