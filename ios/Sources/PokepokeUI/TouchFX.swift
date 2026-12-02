@@ -194,7 +194,7 @@ struct TouchEffectsOverlay: View {
             guard t >= 0, t < 1 else { continue }
             let origin = bounds.screenPoint(Point(Double(particle.origin.x), Double(particle.origin.y)))
             for index in 0..<particle.count {
-                let angle = Double(index) / Double(max(1, particle.count)) * .pi * 2
+                let angle = CGFloat(index) / CGFloat(max(1, particle.count)) * .pi * 2
                 let distance = CGFloat(8 + 44 * easeOut(CGFloat(t)))
                 let point = CGPoint(x: origin.x + cos(angle) * distance, y: origin.y + sin(angle) * distance)
                 let size = CGFloat(3.5 * (1 - t))
@@ -206,7 +206,7 @@ struct TouchEffectsOverlay: View {
     private func drawKisses(context: inout GraphicsContext) {
         for point in kisses {
             let center = bounds.screenPoint(Point(Double(point.x), Double(point.y)))
-            let width: CGFloat = 23, height: CGFloat = 12
+            let width: CGFloat = 23
             var lips = Path()
             lips.move(to: CGPoint(x: center.x - width, y: center.y))
             lips.addCurve(to: CGPoint(x: center.x, y: center.y - 3), control1: CGPoint(x: center.x - 13, y: center.y - 10), control2: CGPoint(x: center.x - 5, y: center.y - 8))
