@@ -4,7 +4,7 @@ import PhotosUI
 import UIKit
 import PokepokeKit
 
-/// The iOS touch page: a full-screen photo, four tools, multi-image editor, heatmap, effects, and the conversation.
+/// The iOS touch page: a full-screen photo, touch tools, multi-image editor, heatmap, effects, and the conversation.
 public struct PokepokeView: View {
     @StateObject private var chat = ChatModel()
     @StateObject private var store = TouchStore()
@@ -26,6 +26,15 @@ public struct PokepokeView: View {
     @State private var jellyFinger: CGPoint?
     @State private var jellyStrength: CGFloat = 0
     @State private var jellySqueeze: CGFloat = 0
+    @State private var selfRegion: TouchRegion?
+    @State private var selfAnchor = CGPoint.zero
+    @State private var selfFinger = CGPoint.zero
+    @State private var selfStrength: CGFloat = 0
+    @State private var selfSqueeze: CGFloat = 0
+    @State private var selfRadius: CGFloat = 0
+    @State private var userTouching = false
+    @State private var wetActive: [CGPoint] = []
+    @State private var wetStrokes: [WetTouchStroke] = []
     @State private var skinMarks: [TouchSkinMark] = []
     @State private var particles: [TouchParticle] = []
     @State private var kisses: [CGPoint] = []
@@ -48,6 +57,8 @@ public struct PokepokeView: View {
     public var body: some View {
         GeometryReader { geometry in
             let box = imageBox(in: geometry.size)
+            let ready = !editing && !showRequest && !userTouching && store.imageData != nil && cropImage == nil
+            let action = ready ? chat.selfTouches.first : nil
             ZStack {
                 Color.black.ignoresSafeArea()
                 stage(size: geometry.size, box: box)
@@ -56,6 +67,9 @@ public struct PokepokeView: View {
                         if !pending.isEmpty { sendPending() }
                         chat.sendText(text)
                     })
+                    .opacity(selfRegion == nil ? 1 : 0)
+                    .accessibilityHidden(selfRegion != nil)
+                    .allowsHitTesting(selfRegion == nil)
                     .transition(.opacity)
                 }
                 VStack(spacing: 0) {
@@ -78,6 +92,24 @@ public struct PokepokeView: View {
                     .transition(.opacity)
                 }
             }
+            .task(id: action?.id) {
+                guard let action else { return }
+                do {
+                    try await playSelfTouch(action, box: box, size: geometry.size)
+                    chat.consumeSelfTouch(action)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    chat.consumeSelfTouch(action)
+                }
+            }
+            .task(id: wetStrokes.first?.id) {
+                guard let first = wetStrokes.first else { return }
+                let remaining = max(0, WetTouchStroke.lifetime - Date().timeIntervalSince(first.released))
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                let now = Date()
+                wetStrokes.removeAll { now.timeIntervalSince($0.released) >= WetTouchStroke.lifetime }
+            }
             .animation(.easeOut(duration: 0.22), value: talking)
             .animation(.easeOut(duration: 0.2), value: chat.touchRequest)
             .animation(.easeOut(duration: 0.2), value: chat.touchRequestMissed)
@@ -85,6 +117,9 @@ public struct PokepokeView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showSettings) { SettingsView(chat: chat) }
         .onChange(of: photo) { item in loadPhoto(item) }
+        .onChange(of: store.currentID) { _ in wetActive.removeAll(); wetStrokes.removeAll() }
+        .onChange(of: talking) { open in if open { resetLiveContact() } }
+        .onChange(of: editing) { open in if open { resetLiveContact() } }
         // The character can ask to be kissed / touched only on regions painted on this photo.
         .onAppear { chat.regions = regionNames }
         .onChange(of: regionNames) { names in chat.regions = names }
@@ -124,7 +159,11 @@ public struct PokepokeView: View {
     @ViewBuilder private func stage(size: CGSize, box: Box) -> some View {
         ZStack {
             if let data = store.imageData, let image = UIImage(data: data) {
-                if jellyStrength > 0, let anchor = jellyAnchor, let finger = jellyFinger {
+                if let selfRegion {
+                    JellyImage(image: image, bounds: box, regions: [selfRegion], anchor: selfAnchor, finger: selfFinger,
+                               strength: selfStrength, squeeze: selfSqueeze, actionRadius: selfRadius)
+                        .frame(width: size.width, height: size.height)
+                } else if jellyStrength > 0, let anchor = jellyAnchor, let finger = jellyFinger {
                     JellyImage(image: image, bounds: box, regions: store.regions, anchor: anchor, finger: finger, strength: jellyStrength, squeeze: jellySqueeze)
                         .frame(width: size.width, height: size.height)
                 } else {
@@ -136,10 +175,15 @@ public struct PokepokeView: View {
 
             if store.imageData != nil {
                 TouchEffectsOverlay(bounds: box, marks: skinMarks, particles: particles, kisses: kisses)
+                if !editing && (!wetActive.isEmpty || !wetStrokes.isEmpty) {
+                    WetTouchOverlay(active: wetActive, strokes: wetStrokes)
+                        .frame(width: size.width, height: size.height)
+                }
                 if editing { editorOverlay(box: box, size: size) }
                 if !editing && !talking {
                     TouchCaptureView(tool: tool, onTouch: { touch in handle(touch, box: box) }, onProgress: { progress in handle(progress) })
                         .frame(width: size.width, height: size.height)
+                        .allowsHitTesting(selfRegion == nil && !showRequest)
                 }
             }
             if let ripple {
@@ -229,8 +273,74 @@ public struct PokepokeView: View {
 
     // MARK: gestures and effects
 
+    private func playSelfTouch(_ action: SelfTouch, box: Box, size: CGSize) async throws {
+        guard let region = store.regions.last(where: { $0.name == action.region }) else { return }
+        let visible = CGRect(origin: .zero, size: size)
+        func visiblePoint(_ point: Point) -> CGPoint? {
+            let position = box.cgPoint(point)
+            return visible.contains(position) && region.shape.contains(point) ? position : nil
+        }
+        var at = visiblePoint(region.shape.labelPoint)
+        if at == nil, case .paint(let strokes) = region.shape {
+            at = strokes.lazy.flatMap(\.points).compactMap(visiblePoint).first
+        }
+        guard let at else { return }
+        try Task.checkCancellation()
+        let pinch = action.action == .pinch
+        let pressure = CGFloat(action.intensity.pressure)
+        let pace = action.speed.pace
+        let radius: CGFloat = pinch ? 92 : 76
+        selfAnchor = at
+        selfFinger = at
+        selfStrength = 0
+        selfSqueeze = (pinch ? 0.59 : 0.29) * pressure
+        selfRadius = radius * (0.85 + 0.15 * pressure)
+        selfRegion = region
+        defer { selfRegion = nil }
+        if pinch, let mark = makeBlushMark(at: at, bounds: box, regions: [region], strength: 0.95 * pressure) {
+            skinMarks.append(mark)
+            if skinMarks.count > 24 { skinMarks.removeFirst() }
+        }
+        // Give the clear photo a frame before starting a fast action.
+        try await Task.sleep(for: .milliseconds(30))
+        let press = (pinch ? 0.18 : 0.31) * pace
+        withAnimation(.easeOut(duration: press)) {
+            selfStrength = 1
+            if !pinch { selfFinger.x += radius * 0.76 * pressure }
+        }
+        try await Task.sleep(for: .seconds(press + (pinch ? 0.245 : 0.21) * pace))
+        withAnimation(.spring(response: 0.29 * pace, dampingFraction: pinch ? 0.56 : 0.84)) {
+            selfStrength = 0
+        }
+        try await Task.sleep(for: .seconds(0.49 * pace))
+    }
+
+    private func resetLiveContact() {
+        userTouching = false
+        wetActive.removeAll()
+        jellyStrength = 0
+    }
+
     private func handle(_ progress: TouchProgress) {
         guard !editing && !talking else { return }
+        switch progress.phase {
+        case .began: userTouching = true
+        case .ended, .cancelled: userTouching = false
+        case .moved: break
+        }
+        if tool == .lick {
+            switch progress.phase {
+            case .began, .moved: wetActive = progress.path
+            case .ended:
+                if !progress.path.isEmpty {
+                    wetStrokes.append(WetTouchStroke(points: progress.path))
+                    if wetStrokes.count > 16 { wetStrokes.removeFirst() }
+                }
+                wetActive.removeAll()
+            case .cancelled: wetActive.removeAll()
+            }
+            return
+        }
         switch progress.phase {
         case .began:
             jellyAnchor = progress.center; jellyFinger = progress.center; jellySqueeze = progress.squeeze
@@ -272,7 +382,9 @@ public struct PokepokeView: View {
         case .missed: break  // the retry window shows; nothing is queued
         case .none: pending.append(action)
         }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { ripple = (touch.end, (ripple?.1 ?? 0) + 1) }
+        if tool != .lick {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { ripple = (touch.end, (ripple?.1 ?? 0) + 1) }
+        }
         effectTick += 1
     }
 
@@ -338,8 +450,18 @@ public struct PokepokeView: View {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { tool = value }
                     Haptics.select(); sounds.play(.select, volume: 0.5)
                 } label: {
-                    VStack(spacing: 4) { Image(systemName: value.symbol).font(.system(size: 18)); Text(value.label).font(.system(size: 11, design: .serif)) }
-                        .foregroundStyle(tool == value ? Glass.accent : Glass.ink.opacity(0.86)).frame(width: 58, height: 54).glassFrame(radius: 14).scaleEffect(tool == value ? 1.06 : 1)
+                    VStack(spacing: 4) {
+                        if value == .lick {
+                            LickToolGlyph()
+                                .stroke(style: StrokeStyle(lineWidth: 0.82, lineCap: .round, lineJoin: .round))
+                                .frame(width: 24, height: 21)
+                        } else {
+                            Image(systemName: value.symbol).font(.system(size: 18)).frame(height: 21)
+                        }
+                        Text(value.label).font(.system(size: 11, design: .serif))
+                    }
+                    .foregroundStyle(tool == value ? Glass.accent : Glass.ink.opacity(0.86))
+                    .frame(maxWidth: 58, minHeight: 54).glassFrame(radius: 14).scaleEffect(tool == value ? 1.06 : 1)
                 }
             }
         }
@@ -361,7 +483,7 @@ public struct PokepokeView: View {
                 }
             }
             HStack {
-                Button("清除") { pending.removeAll(); skinMarks.removeAll() }.font(.system(size: 12, design: .serif)).foregroundStyle(Glass.ink.opacity(0.7))
+                Button("清除") { pending.removeAll(); skinMarks.removeAll(); wetStrokes.removeAll() }.font(.system(size: 12, design: .serif)).foregroundStyle(Glass.ink.opacity(0.7))
                 Spacer()
                 Button(action: sendPending) { HStack(spacing: 6) { Spark().fill(Glass.accent).frame(width: 9, height: 9); Text("发送") }.font(.system(size: 14, design: .serif)).foregroundStyle(Glass.ink).padding(.horizontal, 15).padding(.vertical, 8).overlay(Rectangle().stroke(Glass.accent.opacity(0.75), lineWidth: 0.6)) }.disabled(pending.isEmpty).opacity(pending.isEmpty ? 0.45 : 1)
             }

@@ -183,5 +183,5 @@ public func buildTurns(_ entries: [ChatEntry], maxEntries: Int = 60, maxChars: I
 public func bubbleTexts(_ text: String) -> [String] {
     text.split(separator: "\n", omittingEmptySubsequences: false)
         .map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty && !isTouchRequestLine($0) }
+        .filter { !$0.isEmpty && !isTouchRequestLine($0) && !isSelfTouchLine($0) && !selfTouchPrefix.hasPrefix($0) }
 }

@@ -39,6 +39,7 @@ final class TouchCaptureUIView: UIView {
     }
     private var active: [ObjectIdentifier: Contact] = [:]
     private var nextID = 0
+    private var primaryID = 0
     private var began: TimeInterval = 0
     private var firstStart: CGPoint = .zero
     private var lastPoint: CGPoint = .zero
@@ -58,21 +59,28 @@ final class TouchCaptureUIView: UIView {
     private var now: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000) }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if active.isEmpty {
+        let starting = active.isEmpty
+        if starting {
+            primaryID = nextID
             began = ProcessInfo.processInfo.systemUptime
             kiss.beginTouch(now: now)
             maxReach = 0; pinchStartGap = nil; pinchMinGap = .infinity
             primaryPath.removeAll(keepingCapacity: true)
-            firstStart = touches.first?.location(in: self) ?? .zero
-            lastPoint = firstStart
         }
         for touch in touches {
             let point = touch.location(in: self)
             active[ObjectIdentifier(touch)] = Contact(id: nextID, start: point, current: point, path: [point])
+            if nextID == primaryID {
+                firstStart = point
+                lastPoint = point
+                primaryPath = [point]
+            }
             nextID += 1
         }
+        if starting {
+            onProgress?(TouchProgress(phase: .began, points: active.values.map(\.current), center: firstStart, squeeze: 0, path: primaryPath))
+        }
         frame(event)
-        onProgress?(TouchProgress(phase: .began, points: active.values.map(\.current), center: active.values.first?.current, squeeze: 0, path: primaryPath))
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -80,14 +88,29 @@ final class TouchCaptureUIView: UIView {
             guard var contact = active[ObjectIdentifier(touch)] else { continue }
             let point = touch.location(in: self)
             contact.current = point
-            if contact.path.last.map({ hypot($0.x - point.x, $0.y - point.y) > 2 }) ?? true { contact.path.append(point) }
+            if tool == .lick && contact.id == primaryID {
+                for sample in event?.coalescedTouches(for: touch) ?? [touch] {
+                    append(sample.location(in: self), to: &contact)
+                }
+            } else {
+                append(point, to: &contact)
+            }
             active[ObjectIdentifier(touch)] = contact
             maxReach = max(maxReach, hypot(point.x - contact.start.x, point.y - contact.start.y))
-            lastPoint = point
-            if contact.id == 0 { primaryPath = contact.path }
+            if contact.id == primaryID {
+                lastPoint = point
+                primaryPath = contact.path
+            }
         }
         onMove?(lastPoint)
         frame(event)
+    }
+
+    private func append(_ point: CGPoint, to contact: inout Contact) {
+        if contact.path.last.map({ hypot($0.x - point.x, $0.y - point.y) > 1.3 }) ?? true {
+            if contact.path.count == 768 { contact.path = stride(from: 0, to: 768, by: 2).map { contact.path[$0] } }
+            contact.path.append(point)
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, cancelled: false) }
@@ -109,16 +132,20 @@ final class TouchCaptureUIView: UIView {
             center = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
             if let start = pinchStartGap, start > 0 { squeeze = max(0, min(1, 1 - gap / start)) }
         } else { center = contacts.first?.current }
-        let phase: TouchProgress.Phase = event?.allTouches?.contains(where: { $0.phase == .cancelled }) == true ? .cancelled : (event == nil ? .moved : .moved)
+        let phase: TouchProgress.Phase = event?.allTouches?.contains(where: { $0.phase == .cancelled }) == true ? .cancelled : .moved
         onProgress?(TouchProgress(phase: phase, points: contacts.map(\.current), center: center, squeeze: squeeze, path: primaryPath))
     }
 
     private func finish(_ touches: Set<UITouch>, cancelled: Bool) {
         for touch in touches {
-            if let contact = active.removeValue(forKey: ObjectIdentifier(touch)) {
-                if primaryPath.isEmpty || contact.id == 0 { primaryPath = contact.path }
+            if var contact = active.removeValue(forKey: ObjectIdentifier(touch)) {
+                if contact.id == primaryID {
+                    lastPoint = touch.location(in: self)
+                    append(lastPoint, to: &contact)
+                    primaryPath = contact.path
+                    maxReach = max(maxReach, hypot(lastPoint.x - firstStart.x, lastPoint.y - firstStart.y))
+                }
                 kiss.shape.lift(id: contact.id)
-                lastPoint = contact.current
             }
         }
         guard active.isEmpty else { frame(nil); return }
@@ -126,7 +153,7 @@ final class TouchCaptureUIView: UIView {
         onProgress?(TouchProgress(phase: cancelled ? .cancelled : .ended, points: [], center: lastPoint, squeeze: 0, path: primaryPath))
         if result == .cancelled { return }
         let gesture: TouchGesture
-        if result == .kiss { gesture = .kiss }
+        if tool == .hand && result == .kiss { gesture = .kiss }
         else if tool == .pinch, let startGap = pinchStartGap,
                 (startGap - pinchMinGap) * Self.mmPerPoint >= 8, pinchMinGap <= startGap * 0.6 {
             gesture = .squeeze

@@ -17,7 +17,7 @@ enum Haptics {
         switch tool {
         case .hand: impact(.light, intensity: 0.55)
         case .feather: impact(.soft, intensity: 0.35)
-        case .softWhip: break // the strike is felt on release
+        case .softWhip, .lick: break // the strike is felt on release
         case .pinch: impact(.medium, intensity: 0.7)
         }
     }
@@ -41,6 +41,7 @@ enum Haptics {
             }
         case .feather:
             impact(.light, intensity: gesture == .stroke ? 0.5 : 0.35)
+        case .lick: break
         case .hand:
             impact(.light, intensity: gesture == .hold ? 0.7 : 0.5)
         }

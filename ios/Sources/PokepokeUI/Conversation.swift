@@ -82,10 +82,11 @@ struct ConversationView: View {
         var side: Side
         var error = false
         var notice = false
+        var tail = false
     }
 
     private var rows: [Row] {
-        chat.entries.flatMap { entry -> [Row] in
+        var rows = chat.entries.flatMap { entry -> [Row] in
             switch entry.kind {
             case .notice: return [Row(id: entry.id, entryID: entry.id, text: entry.text, side: .center, notice: true)]
             case .user: return [Row(id: entry.id, entryID: entry.id, text: entry.text, side: .right)]
@@ -96,6 +97,10 @@ struct ConversationView: View {
                 return lines.prefix(count).enumerated().map { Row(id: "\(entry.id)#\($0.offset)", entryID: entry.id, text: $0.element, side: .left) }
             }
         }
+        for index in rows.indices where rows[index].side != .center {
+            rows[index].tail = index == rows.count - 1 || rows[index + 1].side != rows[index].side
+        }
+        return rows
     }
 
     struct RowView: View {
@@ -114,7 +119,7 @@ struct ConversationView: View {
                         if row.side == .right { Spacer(minLength: 46) }
                         Text(row.text).font(.system(size: 14)).foregroundStyle(row.side == .right ? .black : .white)
                             .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(row.side == .right ? AnyShapeStyle(Glass.accent) : AnyShapeStyle(.ultraThinMaterial), in: BubbleShape())
+                            .background(row.side == .right ? AnyShapeStyle(Glass.accent) : AnyShapeStyle(.ultraThinMaterial), in: BubbleShape(tail: row.tail, mirrored: row.side == .right))
                         if row.side == .left { Spacer(minLength: 46) }
                     }
                 }
@@ -127,7 +132,34 @@ struct ConversationView: View {
     }
 
     struct BubbleShape: Shape {
-        func path(in rect: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: 18, style: .continuous) }
+        var tail: Bool
+        var mirrored: Bool
+
+        func path(in rect: CGRect) -> Path {
+            let w = rect.width, h = rect.height
+            let r = min(18, w / 2, h / 2)
+            guard tail else { return Path(roundedRect: rect, cornerRadius: r, style: .circular) }
+            let depth = min(4.8, r * 0.43)
+            let foot = min(r * 1.17, w - r)
+            let handle = r * 0.5523
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: rect.minX + (mirrored ? w - x : x), y: rect.minY + y)
+            }
+            var path = Path()
+            path.move(to: p(r, 0))
+            path.addCurve(to: p(0, r), control1: p(r - handle, 0), control2: p(0, r - handle))
+            path.addLine(to: p(0, h - r))
+            path.addCurve(to: p(r * 0.43, h - r * 0.09), control1: p(0, h - r + handle), control2: p(r * 0.21, h - r * 0.22))
+            path.addCurve(to: p(r * 0.55, h + depth * 0.91), control1: p(r * 0.49, h + depth * 0.17), control2: p(r * 0.51, h + depth * 0.57))
+            path.addQuadCurve(to: p(r * 0.63, h + depth * 0.92), control: p(r * 0.57, h + depth * 1.05))
+            path.addCurve(to: p(foot, h), control1: p(r * 0.74, h + depth * 0.51), control2: p(r * 0.96, h))
+            path.addLine(to: p(w - r, h))
+            path.addCurve(to: p(w, h - r), control1: p(w - r + handle, h), control2: p(w, h - r + handle))
+            path.addLine(to: p(w, r))
+            path.addCurve(to: p(w - r, 0), control1: p(w, r - handle), control2: p(w - r + handle, 0))
+            path.closeSubpath()
+            return path
+        }
     }
 }
 

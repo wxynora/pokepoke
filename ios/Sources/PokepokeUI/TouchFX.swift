@@ -57,19 +57,28 @@ private func lashStreak(at hit: CGPoint, length: CGFloat, angle: Double) -> [CGP
 
 /// A grid/triangle renderer. Each small image triangle gets an affine source→destination transform, so the painted
 /// region visibly squishes and follows the finger while the rest of the photo stays still.
-struct JellyImage: View {
+struct JellyImage: View, Animatable {
     let image: UIImage
     let bounds: Box
     let regions: [TouchRegion]
     let anchor: CGPoint?
-    let finger: CGPoint?
-    let strength: CGFloat
+    var finger: CGPoint?
+    var strength: CGFloat
     let squeeze: CGFloat
+    var actionRadius: CGFloat? = nil
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(strength, AnimatablePair(finger?.x ?? 0, finger?.y ?? 0)) }
+        set {
+            strength = newValue.first
+            if finger != nil { finger = CGPoint(x: newValue.second.first, y: newValue.second.second) }
+        }
+    }
 
     var body: some View {
         Canvas { context, size in
             let resolved = context.resolve(Image(uiImage: image))
-            drawJelly(context: &context, image: resolved, size: size, bounds: bounds, regions: regions, anchor: anchor, finger: finger, strength: strength, squeeze: squeeze)
+            drawJelly(context: &context, image: resolved, size: size, bounds: bounds, regions: regions, anchor: anchor, finger: finger, strength: strength, squeeze: squeeze, actionRadius: actionRadius)
         }
         .contentShape(Rectangle())
     }
@@ -84,15 +93,16 @@ private func drawJelly(
     anchor: CGPoint?,
     finger: CGPoint?,
     strength: CGFloat,
-    squeeze: CGFloat
+    squeeze: CGFloat,
+    actionRadius: CGFloat?
 ) {
     guard let anchor, let finger, strength > 0, bounds.width > 0, bounds.height > 0 else {
         context.draw(image, in: CGRect(x: CGFloat(bounds.left), y: CGFloat(bounds.top), width: CGFloat(bounds.width), height: CGFloat(bounds.height)))
         return
     }
-    let columns = 18
+    let columns = actionRadius == nil ? 18 : 32
     let rows = max(10, Int(CGFloat(columns) * CGFloat(bounds.height / bounds.width)))
-    let radius = max(80, min(size.width, size.height) * 0.24)
+    let radius = actionRadius ?? max(80, min(size.width, size.height) * 0.24)
     func vertex(_ i: Int, _ j: Int) -> CGPoint {
         CGPoint(x: CGFloat(bounds.left) + CGFloat(i) / CGFloat(columns) * CGFloat(bounds.width), y: CGFloat(bounds.top) + CGFloat(j) / CGFloat(rows) * CGFloat(bounds.height))
     }
@@ -109,13 +119,22 @@ private func drawJelly(
             y: point.y + (finger.y - anchor.y) * falloff * weight * strength * 0.52 - dy * squeeze * falloff * weight * strength
         )
     }
+    let imageRect = CGRect(x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height)
+    context.draw(image, in: imageRect)
+    var source = (0...columns).map { vertex($0, 0) }
+    var destination = source.map(displaced)
     for j in 0..<rows {
+        let next = (0...columns).map { vertex($0, j + 1) }
+        let nextDestination = next.map(displaced)
         for i in 0..<columns {
-            let s00 = vertex(i, j), s10 = vertex(i + 1, j), s01 = vertex(i, j + 1), s11 = vertex(i + 1, j + 1)
-            let d00 = displaced(s00), d10 = displaced(s10), d01 = displaced(s01), d11 = displaced(s11)
-            drawTriangle(context: &context, image: image, source: [s00, s10, s11], destination: [d00, d10, d11], bounds: CGRect(x: CGFloat(bounds.left), y: CGFloat(bounds.top), width: CGFloat(bounds.width), height: CGFloat(bounds.height)))
-            drawTriangle(context: &context, image: image, source: [s00, s11, s01], destination: [d00, d11, d01], bounds: CGRect(x: CGFloat(bounds.left), y: CGFloat(bounds.top), width: CGFloat(bounds.width), height: CGFloat(bounds.height)))
+            let s00 = source[i], s10 = source[i + 1], s01 = next[i], s11 = next[i + 1]
+            let d00 = destination[i], d10 = destination[i + 1], d01 = nextDestination[i], d11 = nextDestination[i + 1]
+            guard s00 != d00 || s10 != d10 || s01 != d01 || s11 != d11 else { continue }
+            drawTriangle(context: &context, image: image, source: [s00, s10, s11], destination: [d00, d10, d11], bounds: imageRect)
+            drawTriangle(context: &context, image: image, source: [s00, s11, s01], destination: [d00, d11, d01], bounds: imageRect)
         }
+        source = next
+        destination = nextDestination
     }
 }
 
@@ -174,7 +193,7 @@ struct TouchEffectsOverlay: View {
                 let center = bounds.screenPoint(Point(Double(p.x), Double(p.y)))
                 let radius = CGFloat(17 + 5 * mark.strength)
                 let rect = CGRect(x: center.x - radius, y: center.y - radius * 0.75, width: radius * 2, height: radius * 1.5)
-                context.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [Color(red: 0.78, green: 0.12, blue: 0.25).opacity(Double(0.42 * alpha)), Color.clear]), center: center, startRadius: 0, endRadius: radius))
+                context.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [Color(red: 0.78, green: 0.12, blue: 0.25).opacity(Double(min(0.60, 0.42 * alpha * mark.strength))), Color.clear]), center: center, startRadius: 0, endRadius: radius))
             } else {
                 var path = Path()
                 for (index, point) in mark.points.enumerated() {

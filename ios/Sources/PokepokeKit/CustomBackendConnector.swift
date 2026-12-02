@@ -37,6 +37,7 @@ public struct BackendEvent: Hashable, Sendable {
     public var text: String?
     /// For `touch_request` events.
     public var request: TouchRequest?
+    public var selfTouch: SelfTouch?
     public init(seq: Int, type: String, text: String?) {
         self.seq = seq; self.type = type.lowercased(); self.text = text
     }
@@ -81,9 +82,16 @@ public struct CustomBackendConnector: ChatConnector {
     /// A `touch_request` event: the character asking to be kissed or touched somewhere. Called off the main actor.
     public let onTouchRequest: @Sendable (TouchRequest) -> Void
 
-    public init(_ config: BackendConfig, onTouchRequest: @escaping @Sendable (TouchRequest) -> Void = { _ in }) {
+    public let onSelfTouch: @Sendable (SelfTouch) -> Void
+
+    public init(
+        _ config: BackendConfig,
+        onSelfTouch: @escaping @Sendable (SelfTouch) -> Void = { _ in },
+        onTouchRequest: @escaping @Sendable (TouchRequest) -> Void = { _ in }
+    ) {
         self.config = config
         self.onTouchRequest = onTouchRequest
+        self.onSelfTouch = onSelfTouch
     }
 
     public func reply(request: ChatRequest, turn: TurnPayload, onDelta: @escaping @Sendable (String) -> Void) async throws -> String {
@@ -147,6 +155,7 @@ public struct CustomBackendConnector: ChatConnector {
     public func followSession(
         afterSeq: Int,
         onTouchRequest: @escaping @Sendable (Int, TouchRequest) async -> Void = { _, _ in },
+        onSelfTouch: @escaping @Sendable (Int, SelfTouch) async -> Void = { _, _ in },
         onMessage: @escaping @Sendable (Int, String) async -> Void
     ) async {
         let last = SeqBox(afterSeq)
@@ -161,7 +170,8 @@ public struct CustomBackendConnector: ChatConnector {
                     if (parsed.type == "message" || parsed.type == "final"), let text = parsed.text, !text.isEmpty {
                         await onMessage(parsed.seq, text)
                     }
-                    if parsed.type == "touch_request", let request = parsed.request { await onTouchRequest(parsed.seq, request) }
+                    if let request = parsed.request { await onTouchRequest(parsed.seq, request) }
+                    if let action = parsed.selfTouch { await onSelfTouch(parsed.seq, action) }
                     return true
                 })
             } catch is CancellationError { return }
@@ -217,7 +227,7 @@ public struct CustomBackendConnector: ChatConnector {
 
     public static func parseEvent(object: [String: Any], eventName: String? = nil) -> BackendEvent? {
         let seq = object["seq"] as? Int ?? 0
-        let explicit = (object["type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let explicit = (object["type"] as? String ?? object["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let type = (explicit?.isEmpty == false ? explicit : eventName)?.lowercased() ?? {
             if object["delta"] != nil { return "delta" }
             if object["reply"] != nil { return "final" }
@@ -228,6 +238,16 @@ public struct CustomBackendConnector: ChatConnector {
         if type == "touch_request" {
             var event = BackendEvent(seq: seq, type: type, text: nil)
             event.request = TouchRequest(json: object["request"] as? [String: Any] ?? object)
+            return event
+        }
+        if type == "touch_self_action" {
+            let fields = object["payload"] as? [String: Any] ?? object
+            var event = BackendEvent(seq: seq, type: type, text: nil)
+            event.selfTouch = SelfTouch(
+                region: fields["region"] as? String, action: fields["action"] as? String,
+                intensity: fields["intensity"] as? String, speed: fields["speed"] as? String,
+                id: fields["action_id"] as? String ?? fields["id"] as? String
+            )
             return event
         }
         let text: String?
@@ -319,6 +339,7 @@ public struct CustomBackendConnector: ChatConnector {
             case "final": if full.value.isEmpty, let text = parsed.text, !text.isEmpty { full.value = text; onDelta(text) }
             case "error": throw ConnectorError(parsed.text ?? "后端返回错误")
             case "touch_request": if let request = parsed.request { onTouchRequest(request) }
+            case "touch_self_action": if let action = parsed.selfTouch { onSelfTouch(action) }
             case "done": return false
             default: break
             }
@@ -356,7 +377,7 @@ public struct CustomBackendConnector: ChatConnector {
                     backoff = 0
                     try await readSSE(bytes: bytes, onHeartbeat: {}, onEvent: { event in
                         if let parsed = Self.parseEvent(data: event.data, eventName: event.event) {
-                            Self.publish(parsed, progress: progress, onDelta: onDelta, onRequest: onTouchRequest)
+                            Self.publish(parsed, progress: progress, onDelta: onDelta, onRequest: onTouchRequest, onSelfTouch: onSelfTouch)
                         }
                         return !progress.finished
                     })
@@ -392,7 +413,7 @@ public struct CustomBackendConnector: ChatConnector {
     }
 
     private static func publish(_ event: BackendEvent, progress: JobProgress, onDelta: @escaping @Sendable (String) -> Void,
-                                onRequest: @Sendable (TouchRequest) -> Void) {
+                                onRequest: @Sendable (TouchRequest) -> Void, onSelfTouch: @Sendable (SelfTouch) -> Void) {
         guard !progress.finished, event.seq > progress.lastSeq else { return }
         progress.pending[event.seq] = event
         while let next = progress.pending.removeValue(forKey: progress.lastSeq + 1) {
@@ -403,6 +424,7 @@ public struct CustomBackendConnector: ChatConnector {
             case "final": if progress.text.isEmpty { progress.final = next.text ?? ""; if let text = next.text, !text.isEmpty { onDelta(text) } } else { progress.final = next.text ?? progress.text }
             case "error": progress.failure = next.text ?? "后端返回错误"; progress.finished = true
             case "touch_request": if let request = next.request { onRequest(request) }
+            case "touch_self_action": if let action = next.selfTouch { onSelfTouch(action) }
             case "done": progress.finished = true
             default: break
             }
@@ -411,7 +433,7 @@ public struct CustomBackendConnector: ChatConnector {
 
     private func applyState(_ state: [String: Any], progress: JobProgress, onDelta: @escaping @Sendable (String) -> Void) throws {
         if let events = state["events"] as? [[String: Any]] {
-            for object in events { if let event = Self.parseEvent(object: object) { Self.publish(event, progress: progress, onDelta: onDelta, onRequest: onTouchRequest) } }
+            for object in events { if let event = Self.parseEvent(object: object) { Self.publish(event, progress: progress, onDelta: onDelta, onRequest: onTouchRequest, onSelfTouch: onSelfTouch) } }
         }
         let status = (state["status"] as? String ?? "").lowercased()
         let hasMore = (state["has_more"] as? Bool) == true

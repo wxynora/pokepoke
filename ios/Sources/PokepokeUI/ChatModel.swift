@@ -122,6 +122,27 @@ public final class ChatModel: ObservableObject {
     /// A request answered by a send that hasn't reached the backend yet.
     private var pendingFulfills: String?
     private var offlineReplies = 0
+    @Published public private(set) var selfTouches: [SelfTouch] = []
+    private var recentSelfTouchIDs: [String] = []
+
+    private func receiveSelfTouch(_ action: SelfTouch) {
+        guard regions.contains(action.region), !recentSelfTouchIDs.contains(action.id) else { return }
+        recentSelfTouchIDs.append(action.id)
+        if recentSelfTouchIDs.count > 128 { recentSelfTouchIDs.removeFirst() }
+        selfTouches.append(action)
+    }
+
+    func consumeSelfTouch(_ action: SelfTouch) {
+        selfTouches.removeAll { $0.id == action.id }
+    }
+
+    private func appendCharacterReply(_ raw: String) {
+        let (text, action) = extractSelfTouch(raw)
+        if let action { receiveSelfTouch(action) }
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            entries.append(ChatEntry(kind: .character, text: text, atMillis: Self.now))
+        }
+    }
 
     public func receiveTouchRequest(_ request: TouchRequest) {
         if !regions.isEmpty && !regions.contains(request.region) { return }
@@ -165,6 +186,9 @@ public final class ChatModel: ObservableObject {
     /// The offline demo asks now and then, so the window can be tried without any service.
     private func maybeOfflineRequest() {
         offlineReplies += 1
+        if offlineReplies % 4 == 2, let region = regions.first {
+            receiveSelfTouch(SelfTouch(region: region, action: .pinch, intensity: .heavy, speed: .slow))
+        }
         guard !regions.isEmpty, touchRequest == nil, offlineReplies % 4 == 0, let region = regions.randomElement() else { return }
         receiveTouchRequest(TouchRequest(region: region, action: TouchRequest.Action.allCases.randomElement() ?? .kiss,
                                          retryReply: "不是这里啦，是\(region)"))
@@ -184,6 +208,8 @@ public final class ChatModel: ObservableObject {
     public func clear() {
         job?.cancel()
         entries.removeAll()
+        selfTouches.removeAll()
+        recentSelfTouchIDs.removeAll()
         touchRequest = nil
         pendingFulfills = nil
         expiredEntries.removeAll()
@@ -221,10 +247,15 @@ public final class ChatModel: ObservableObject {
                     self?.receiveTouchRequest(request)
                     store.saveSessionSeq(seqKey, seq)
                 }
+            }, onSelfTouch: { seq, action in
+                await MainActor.run {
+                    self?.receiveSelfTouch(action)
+                    store.saveSessionSeq(seqKey, seq)
+                }
             }) { seq, text in
                 await MainActor.run {
                     guard let self else { return }
-                    self.entries.append(ChatEntry(kind: .character, text: text, atMillis: Self.now))
+                    self.appendCharacterReply(text)
                     self.deliveredUpTo = self.entries.last?.id
                     store.saveSessionSeq(seqKey, seq)
                     self.persist()
@@ -259,7 +290,7 @@ public final class ChatModel: ObservableObject {
                         guard let self else { return }
                         switch notice {
                         case .reply(_, let text):
-                            self.entries.append(ChatEntry(kind: .character, text: text, atMillis: Self.now))
+                            self.appendCharacterReply(text)
                             self.persist()
                         case .expired(_, let seq):
                             if let id = self.bridgeSeqs.first(where: { $0.value == seq })?.key {
@@ -375,7 +406,9 @@ public final class ChatModel: ObservableObject {
         case .openAI:
             return OpenAIConnector(baseURL: settings.openAIBaseURL, apiKey: apiKey, model: settings.openAIModel)
         case .customBackend:
-            return CustomBackendConnector(backendConfig) { [weak self] request in
+            return CustomBackendConnector(backendConfig, onSelfTouch: { [weak self] action in
+                Task { @MainActor in self?.receiveSelfTouch(action) }
+            }) { [weak self] request in
                 Task { @MainActor in self?.receiveTouchRequest(request) }
             }
         }
@@ -420,7 +453,9 @@ public final class ChatModel: ObservableObject {
             }
             if turn.fulfillsRequestId == pendingFulfills { pendingFulfills = nil }
             // Services without tools ask for touches with a 【请求】 line.
-            let (text, asked) = mode == .openAI ? extractTouchRequest(raw) : (raw, nil)
+            let (body, action) = extractSelfTouch(raw)
+            if let action { receiveSelfTouch(action) }
+            let (text, asked) = mode == .openAI ? extractTouchRequest(body) : (body, nil)
             update { entry in
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
                 entry.text = text; entry.streaming = false; return true

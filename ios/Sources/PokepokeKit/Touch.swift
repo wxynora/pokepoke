@@ -8,13 +8,14 @@ public enum TouchGesture: String, Codable, Sendable, CaseIterable {
 }
 
 public enum TouchTool: String, Codable, Sendable, CaseIterable {
-    case hand, feather, softWhip, pinch
+    case hand, feather, softWhip, pinch, lick
     public var label: String {
         switch self {
         case .hand: "手"
         case .feather: "羽毛"
         case .softWhip: "软鞭"
         case .pinch: "捏"
+        case .lick: "舔"
         }
     }
 }
@@ -42,6 +43,14 @@ public func describeTouch(tool: TouchTool, gesture: TouchGesture, from: String?,
     switch tool {
     case .hand: return hand()
     case .pinch: return pinchText(gesture, from, actor, recipient)
+    case .lick:
+        switch gesture {
+        case .hold: return "\(actor)贴着\(place)舔了舔。"
+        case .stroke:
+            if let from, let to, from != to { return "\(actor)沿着\(recipient)的\(from)舔到\(recipient)的\(to)，留下一道水痕。" }
+            return "\(actor)舔过\(place)，留下一道水痕。"
+        default: return "\(actor)轻轻舔了一下\(place)。"
+        }
     case .feather:
         switch gesture {
         case .tap: return "\(actor)用羽毛尖轻轻碰了一下\(place)。"

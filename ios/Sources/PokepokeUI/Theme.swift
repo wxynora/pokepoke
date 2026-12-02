@@ -84,6 +84,7 @@ extension PokepokeKit.TouchTool {
         case .hand: "hand.point.up.left"
         case .feather: "leaf"
         case .softWhip: "scribble"
+        case .lick: "mouth"
         case .pinch: "hand.pinch"
         }
     }

@@ -91,5 +91,6 @@ public func touchRequestInstructions(_ names: Names, regions: [String]) -> Strin
     return """
     照片上画好了这些部位：\(regions.joined(separator: "、"))。
     偶尔想让\(names.user)亲你或摸你其中某个部位时，可以单独写一行：\(touchRequestPrefix)亲亲|部位|对方没碰对时你说的话（亲亲也可以换成摸摸，部位只能从上面选）。这一行不会显示出来，一次最多一行，不要每次都求。
+    想抚摸或捏自己的某个部位时，单独写一行：\(selfTouchPrefix)动作|部位|力度|速度。动作选 stroke（抚摸）或 pinch（捏），部位从上面选，力度选 light/medium/heavy，速度选 slow/medium/fast。这行不会显示，一次最多一行。
     """
 }
