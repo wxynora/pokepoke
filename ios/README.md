@@ -35,7 +35,7 @@ cd ios/App && xcodegen && open PokepokeDemo.xcodeproj
 The generated project is iOS 17+, version `0.1.3` / build `3`. Sign it with your own Apple ID to run it on a device.
 The app target links the local `PokepokeUI` package product.
 
-Every CI run also uploads an unsigned `pokepoke-unsigned.ipa` (artifact `pokepoke-ios-unsigned` on the Actions run page). It is not signed: re-sign it yourself (Sideloadly, AltStore, TrollStore, or `codesign` with your own certificate) before installing.
+Every CI run also uploads an unsigned `pokepoke-unsigned.ipa` (artifact `pokepoke-ios-unsigned` on the Actions run page). Pushing a `v*` tag also attaches it to that tag's GitHub Release as `pokepoke-<tag>-ios-unsigned.ipa`; to add it to an existing release, run the iOS workflow manually on `main` with `release_tag` set. It is not signed: re-sign it yourself (Sideloadly, AltStore, TrollStore, or `codesign` with your own certificate) before installing.
 
 ## Protocol notes
 

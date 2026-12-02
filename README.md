@@ -6,7 +6,9 @@ pokepoke 是一个安卓 App：放一张照片铺满屏幕，用手、羽毛、�
 
 [`ios/`](ios) 里有功能相同的 SwiftUI 版本（四种连接方式、求亲亲都已接上），可以作为 Swift Package 放进自己的 App。
 
-最新版本：**0.1.3**，在 [Releases](https://github.com/wxynora/pokepoke/releases) 下载 APK。
+最新版本：**0.1.3**，在 [Releases](https://github.com/wxynora/pokepoke/releases) 下载 APK（安卓）或 `ios-unsigned.ipa`（iOS）。
+
+**iOS 安装**：IPA 没有签名，需要你自己签名后安装，要求 iOS 17 及以上。用 [Sideloadly](https://sideloadly.io)、AltStore / SideStore 加自己的 Apple ID 签名即可（支持的设备也可以用 TrollStore 直接装）。第一次打开前，要在「设置 → 通用 → VPN 与设备管理」里信任你的 Apple ID，并在「设置 → 隐私与安全性」里打开开发者模式。用免费 Apple ID 签的包 7 天后会失效，需要重新签一次。
 
 > **源码公开，禁止商用。** 本项目采用 [PolyForm Noncommercial 1.0.0](LICENSE) 许可证：可以自由阅读、修改、个人使用和非商业分享；不得用于任何商业目的。这不是 OSI 定义下的「开源」许可证。
 

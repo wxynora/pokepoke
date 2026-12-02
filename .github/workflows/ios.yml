@@ -2,15 +2,25 @@ name: iOS
 
 on:
   push:
+    branches: ["**"]
+    # Pushing a v* tag builds it and attaches the unsigned IPA to that tag's GitHub Release.
+    tags: ["v*"]
     paths: ["ios/**", ".github/workflows/ios.yml"]
   pull_request:
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the IPA built from the selected branch to this existing release tag (e.g. v0.1.3). Leave empty to just build."
+        required: false
+        default: ""
 
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - name: Xcode version
@@ -48,3 +58,13 @@ jobs:
           name: pokepoke-ios-unsigned
           path: ios/App/pokepoke-unsigned.ipa
           if-no-files-found: error
+      - name: Attach IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+        run: |
+          ASSET="pokepoke-$TAG-ios-unsigned.ipa"
+          cp ios/App/pokepoke-unsigned.ipa "$ASSET"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes ""
+          gh release upload "$TAG" "$ASSET" --clobber
