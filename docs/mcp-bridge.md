@@ -175,6 +175,8 @@ npx .
 | `poke_reply(reply, ack_seq?)` | 只把话显示到手机，不等待 |
 | `poke_request_touch(region, action, retry_reply)` | 在手机上弹出「TA 想让你亲亲 / 摸摸 TA 的<部位>」。`region` 要从事件里的 `regions` 选，`action` 是 `kiss` 或 `touch`；对方照做后那次事件带 `fulfills_request_id`，做错了手机显示 `retry_reply` |
 
+每次调用带上 `ack_seq` = 上次结果里的 `last_seq`；没确认的事件会在下次调用时重发。两个 `poke_converse` 同时在等时，旧的立刻返回 `superseded`，同一个动作只会被收到一次。
+
 ### 让角色抚摸或捏自己
 
 在 `poke_converse` 或 `poke_reply` 的 `reply` 里，正文前单独放一行：
@@ -184,8 +186,6 @@ npx .
 ```
 
 动作选 `stroke`（抚摸）或 `pinch`（捏）。部位从 App 发来的 `regions` 里选。力度为 `light`、`medium`、`heavy`，速度为 `slow`、`medium`、`fast`，两项省略时各取中档。App 会隐藏这行指令，在触摸页播放动作。已部署的桥接更新到仓库新版后，工具说明会自动告诉 AI 这个写法。
-
-每次调用带上 `ack_seq` = 上次结果里的 `last_seq`；没确认的事件会在下次调用时重发。两个 `poke_converse` 同时在等时，旧的立刻返回 `superseded`，同一个动作只会被收到一次。
 
 ## 手机用的接口
 

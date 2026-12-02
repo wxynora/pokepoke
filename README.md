@@ -35,9 +35,9 @@ pokepoke 是一个安卓 App：放一张照片铺满屏幕，用手、羽毛、�
 | 方式 | 需要填 | 说明 |
 |---|---|---|
 | 离线演示 | 什么都不用 | 内置几组回复，按你做的动作轮流说；涂过部位后，大约每 4 次回复会求你一次亲亲 / 摸摸。装上就能玩。 |
-| OpenAI 兼容接口 | 地址、Key、模型 | 默认填好 [OpenRouter](https://openrouter.ai) 的地址，一个 Key 就能用很多家模型；也可以换成 DeepSeek、本地 Ollama 等任何支持 `/chat/completions`（流式）的服务。涂过的部位会写进系统提示，模型想求亲亲时单独写一行 `【请求】亲亲|部位|没碰对时说的话`，这一行不会显示出来。 |
+| OpenAI 兼容接口 | 地址、Key、模型 | 默认填好 [OpenRouter](https://openrouter.ai) 的地址，一个 Key 就能用很多家模型；也可以换成 DeepSeek、本地 Ollama 等任何支持 `/chat/completions`（流式）的服务。涂过的部位会写进系统提示，模型想求亲亲时单独写一行 `【请求】亲亲\|部位\|没碰对时说的话`，这一行不会显示出来。 |
 | 自建后端 | 接口地址、Token（可选） | 接进你自己的聊天后端，TA 用你原来的人设、对话和记忆回应。支持异步任务 + 事件流断线续接，也支持直接流式或直接 JSON。协议见 [`docs/custom-backend.md`](docs/custom-backend.md)，里面附了一段可以直接交给 AI 帮你接的说明。后端想让 TA 求亲亲时，在事件流里发一条 `touch_request` 就行。 |
-| MCP 桥接 | 桥接地址、配对 Token | 让你常用的 AI 来回应，用它原来的对话和记忆。桥接程序在 [`mcp-bridge/`](mcp-bridge)，按 AI 客户端选跑法：手机上的 Cherry Studio 等本地客户端——桥接跑在同一台手机的 Termux 里（一条命令装好）；claude.ai / Claude App / ChatGPT——一键部署到你自己的 Cloudflare（免费）；也可以跑在电脑或服务器上。见 [`docs/mcp-bridge.md`](docs/mcp-bridge.md)。对话页有绿 / 黄 / 灰状态灯，AI 不在时可以一键唤醒。AI 用 `poke_request_touch` 求亲亲 / 求摸摸。想抚摸或捏自己时，在原有回复参数里另起一行写 `【自触】stroke|左脸颊|medium|slow`，部位从用户画好的位置里选。 |
+| MCP 桥接 | 桥接地址、配对 Token | 让你常用的 AI 来回应，用它原来的对话和记忆。桥接程序在 [`mcp-bridge/`](mcp-bridge)，按 AI 客户端选跑法：手机上的 Cherry Studio 等本地客户端——桥接跑在同一台手机的 Termux 里（一条命令装好）；claude.ai / Claude App / ChatGPT——一键部署到你自己的 Cloudflare（免费）；也可以跑在电脑或服务器上。见 [`docs/mcp-bridge.md`](docs/mcp-bridge.md)。对话页有绿 / 黄 / 灰状态灯，AI 不在时可以一键唤醒。AI 用 `poke_request_touch` 求亲亲 / 求摸摸。想抚摸或捏自己时，在原有回复参数里另起一行写 `【自触】stroke\|左脸颊\|medium\|slow`，部位从用户画好的位置里选。 |
 
 API Key 用安卓系统密钥库（Android Keystore）里的 AES 密钥加密后保存在本机，App 关闭了云备份和设备迁移。请求从手机直接发往你填写的服务，没有任何中转服务器。
 
