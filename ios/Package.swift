@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PokepokeKit",
-    platforms: [.iOS(.v16), .macOS(.v13)],
+    platforms: [.iOS(.v17), .macOS(.v13)],
     products: [
         .library(name: "PokepokeKit", targets: ["PokepokeKit"]),
         .library(name: "PokepokeUI", targets: ["PokepokeUI"]),

@@ -25,12 +25,24 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO | tail -40
           test ${PIPESTATUS[0]} -eq 0
-      - name: Build demo app (unsigned)
+      - name: Build unsigned IPA
         working-directory: ios/App
         run: |
           brew install xcodegen
           xcodegen
           xcodebuild build -project PokepokeDemo.xcodeproj -scheme PokepokeDemo \
+            -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tail -40
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -40
           test ${PIPESTATUS[0]} -eq 0
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry pokepoke-unsigned.ipa Payload
+          ls -lh pokepoke-unsigned.ipa
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: pokepoke-ios-unsigned
+          path: ios/App/pokepoke-unsigned.ipa
+          if-no-files-found: error

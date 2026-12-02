@@ -3,7 +3,7 @@ name: PokepokeDemo
 options:
   bundleIdPrefix: app.pokepoke
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
 packages:
   PokepokeKit:
     path: ..

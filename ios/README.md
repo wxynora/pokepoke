@@ -32,8 +32,10 @@ connection names (`WEBHOOK`/`MCP`); API keys and pairing tokens are kept in the 
 cd ios/App && xcodegen && open PokepokeDemo.xcodeproj
 ```
 
-The generated project is iOS 16+, version `0.1.3` / build `3`. Sign it with your own Apple ID to run it on a device.
+The generated project is iOS 17+, version `0.1.3` / build `3`. Sign it with your own Apple ID to run it on a device.
 The app target links the local `PokepokeUI` package product.
+
+Every CI run also uploads an unsigned `pokepoke-unsigned.ipa` (artifact `pokepoke-ios-unsigned` on the Actions run page). It is not signed: re-sign it yourself (Sideloadly, AltStore, TrollStore, or `codesign` with your own certificate) before installing.
 
 ## Protocol notes
 
@@ -68,7 +70,7 @@ swift build
 ```
 
 `swift test` (XCTest) needs Xcode; on a Command Line Tools-only Mac it cannot run, so the tests run in GitHub CI.
-UIKit/SwiftUI files are guarded with `#if canImport(UIKit)` and are type-checked for iOS 16+ in CI.
+UIKit/SwiftUI files are guarded with `#if canImport(UIKit)` and are type-checked for iOS 17+ in CI.
 
 ## Platform note
 
