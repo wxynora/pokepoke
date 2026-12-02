@@ -95,7 +95,8 @@ package struct SelfTouchMotion {
         let strength = time < contactTime ? ease(time / contactTime) : 1 - ease((time - contactTime - sweepTime) / releaseTime)
         if action.action == .pinch {
             let phase = 4 * Double.pi * progress
-            let position = Point(sin(phase) * 0.13, (1 - cos(phase)) * 0.07) * (radius * action.intensity.pressure)
+            let range = radius * action.intensity.pressure
+            let position = Point(sin(phase) * 0.13 * range, (1 - cos(phase)) * 0.07 * range)
             return Sample(strength: strength, offset: position, squeeze: baseSqueeze * (0.89 + 0.11 * cos(phase)))
         }
         return Sample(strength: strength, offset: strokeOffset(at: progress), squeeze: baseSqueeze)
@@ -104,7 +105,7 @@ package struct SelfTouchMotion {
     private func strokeOffset(at progress: Double) -> Point {
         let phase = 4 * Double.pi * progress
         let reach = 0.28 + 0.31 * action.intensity.pressure
-        return Point(sin(phase) * reach, sin(phase * 2) * 0.14) * radius
+        return Point(sin(phase) * reach * radius, sin(phase * 2) * 0.14 * radius)
     }
 }
 
