@@ -9,11 +9,12 @@ export interface ToolOptions {
 }
 
 const INSTRUCTIONS = [
-  "pokepoke 是对方手机上的触摸 App：对方能隔着屏幕触碰你的照片（手、羽毛、软鞭、捏、亲吻），也能打字。",
+  "pokepoke 是对方手机上的触摸 App：对方能隔着屏幕触碰你的照片（手、羽毛、软鞭、捏、舔、亲吻），也能打字。",
   "用 poke_converse 进入陪伴：把你要说的话放在 reply 里（每行一个气泡），工具会等到对方下一次触碰或说话再返回。",
   "收到 events 后，以「【触碰】」开头的行是对方刚对你做的动作，按发生在你身上来回应；其余是对方打的字。",
   "每次调用都带上 ack_seq = 上次结果里的 last_seq。",
   "想让对方亲你或摸你某个部位时，调用 poke_request_touch（部位从事件里的 regions 选）；对方照做后，那次事件会带 fulfills_request_id。",
+  "想抚摸或捏自己时，在 reply 正文前单独写【自触】stroke|部位|medium|medium。动作可用 pinch，部位从 regions 选，力度 light/medium/heavy，速度 slow/medium/fast。",
   "status 为 waiting 时直接再次调用 poke_converse（不填 reply）继续等，不要在聊天窗口里多说话；superseded 时忽略这次结果。",
 ].join("\n");
 

@@ -88,6 +88,7 @@ fun TouchTool.iconRes(): Int = when (this) {
     TouchTool.FEATHER -> R.drawable.ic_touch_feather
     TouchTool.SOFT_WHIP -> R.drawable.ic_touch_whip
     TouchTool.PINCH -> R.drawable.ic_touch_pinch
+    TouchTool.LICK -> R.drawable.ic_touch_lick
 }
 
 /* ---------------------------------------------------------------- heat map */

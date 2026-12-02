@@ -17,9 +17,9 @@ public struct SelfTouch: Hashable, Sendable, Identifiable {
         case slow, medium, fast
         public var pace: Double {
             switch self {
-            case .slow: 1.8
+            case .slow: 1.26
             case .medium: 1
-            case .fast: 0.55
+            case .fast: 0.76
             }
         }
     }
@@ -52,6 +52,59 @@ public struct SelfTouch: Hashable, Sendable, Identifiable {
             speed: Speed(rawValue: speed?.trimmingCharacters(in: .whitespaces).lowercased() ?? "") ?? .medium,
             id: id.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? newId()
         )
+    }
+}
+
+/// The contact, movement, and release timing used by the portrait renderer.
+package struct SelfTouchMotion {
+    package static let presentationDelay = 0.24
+
+    package struct Sample {
+        package let strength: Double
+        package let offset: Point
+        package let squeeze: Double
+    }
+
+    package let action: SelfTouch
+    package let radius: Double
+    package let contactTime: Double
+    package let duration: Double
+    private let sweepTime: Double
+    private let releaseTime: Double
+    private let baseSqueeze: Double
+
+    package init(_ action: SelfTouch) {
+        self.action = action
+        let pinch = action.action == .pinch
+        let pressure = action.intensity.pressure
+        let pace = action.speed.pace
+        radius = (pinch ? 88 : 84) * (0.92 + 0.08 * pressure)
+        contactTime = (pinch ? 0.325 : 0.190) * pace
+        sweepTime = (pinch ? 0.835 : 1.235) * pace
+        releaseTime = (pinch ? 0.495 : 0.345) * pace
+        duration = contactTime + sweepTime + releaseTime
+        baseSqueeze = (pinch ? 0.59 : 0.17) * pressure
+    }
+
+    package func sample(at time: Double) -> Sample {
+        func ease(_ value: Double) -> Double {
+            let t = min(1, max(0, value))
+            return t * t * (3 - 2 * t)
+        }
+        let progress = min(1, max(0, (time - contactTime) / sweepTime))
+        let strength = time < contactTime ? ease(time / contactTime) : 1 - ease((time - contactTime - sweepTime) / releaseTime)
+        if action.action == .pinch {
+            let phase = 4 * Double.pi * progress
+            let position = Point(sin(phase) * 0.13, (1 - cos(phase)) * 0.07) * (radius * action.intensity.pressure)
+            return Sample(strength: strength, offset: position, squeeze: baseSqueeze * (0.89 + 0.11 * cos(phase)))
+        }
+        return Sample(strength: strength, offset: strokeOffset(at: progress), squeeze: baseSqueeze)
+    }
+
+    private func strokeOffset(at progress: Double) -> Point {
+        let phase = 4 * Double.pi * progress
+        let reach = 0.28 + 0.31 * action.intensity.pressure
+        return Point(sin(phase) * reach, sin(phase * 2) * 0.14) * radius
     }
 }
 

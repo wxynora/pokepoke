@@ -39,7 +39,7 @@
 ```
 
 - **`message` 是唯一必读字段。** 它把这次的触碰和打字按发生顺序合成一条普通用户消息：每个触碰一行、以 `【触碰】` 开头，打的字原样跟在后面。只读它就不会漏任何东西。
-- `text` / `touches` / `items` 是给想单独处理触碰（比如写状态、打记忆标签）的后端用的；`items` 保留了先后顺序。
+- `text` / `touches` / `items` 是给想单独处理触碰（比如写状态、打记忆标签）的后端用的；`items` 保留了先后顺序。用「舔」时 `tool` 为 `lick`。
 - `session_id`：**默认把它当作你原来的主对话**，消息照常进你现有的聊天管道和记忆。只有你有意给 pokepoke 单独开一间时，才按它分开。
 - `request_id`：幂等键。网络重试时会原样再发，同一个 id 必须返回同一个结果（同一个 job）。
 - `type` 为 `"ping"` 时是设置页的连接测试：照常回应一句，但**不要写进记忆**。
@@ -100,7 +100,8 @@ data: {"seq":4,"type":"done"}
 | `final` | 完整回复（`text`），以它为准 |
 | `error` | 出错，`error` 或 `text` 里写原因 |
 | `done` | 结束 |
-| `touch_request` | 可选：角色主动求亲亲 / 求摸摸（见第 3 节），不影响回复本身 |
+| `touch_request` | 可选：角色主动求亲亲 / 求摸摸（见第 3 节） |
+| `touch_self_action` | 可选：角色抚摸或捏自己在照片上的指定部位（见第 3 节） |
 
 - `seq` 从 1 开始、每个任务内连续递增。`after_seq=N` 表示只要 `seq > N` 的事件。
 - 每 ~15 秒发一行注释（`: keep-alive`）当心跳。App 30 秒收不到任何字节就当断线，带上已收到的最大 `seq` 重连，所以**重连时不能重复发已经发过的事件**。
@@ -134,6 +135,14 @@ data: {"seq":4,"type":"done"}
 ```
 
 `action` 是 `kiss`（亲亲）或 `touch`（摸摸）；`region` 必须是请求里 `regions` 中的一个，否则 App 不显示；`request_id` 可省略。App 会弹出「TA 想让你亲亲 TA 的左脸颊」，用户在那里做了对应的动作并发送时，那次提交带 `fulfills_request_id`；做错了，App 显示 `retry_reply`。
+
+**角色自触动作**：任务事件流、直接流或主动消息流可以发送下面这样的事件。
+
+```json
+{ "seq": 6, "type": "touch_self_action", "action_id": "self_1", "region": "左脸颊", "action": "pinch", "intensity": "heavy", "speed": "slow" }
+```
+
+`region` 使用用户已标记的部位。动作支持 `stroke`（抚摸）和 `pinch`（捏），力度为 `light/medium/heavy`，速度为 `slow/medium/fast`，缺省各取 `medium`。续传请复用 `action_id`。直接 JSON、OpenAI 兼容直连和 MCP 桥接也可以在回复里单独写一行 `【自触】pinch|左脸颊|heavy|slow`。App 本地播放这行指令，聊天气泡只显示正文。
 
 **协议版本**：响应里可以带 `"min_protocol": 2` 表示需要更新的 App；App 会提示用户更新。
 

@@ -18,6 +18,8 @@ import app.pokepoke.core.ChatEntry
 import app.pokepoke.core.ChatRequest
 import app.pokepoke.core.OfflineDemoConnector
 import app.pokepoke.core.TouchAction
+import app.pokepoke.core.SelfTouch
+import app.pokepoke.core.extractSelfTouch
 import app.pokepoke.core.TouchRequest
 import app.pokepoke.core.extractTouchRequest
 import app.pokepoke.core.buildSystemPrompt
@@ -88,9 +90,15 @@ class ChatController(
                         history.saveSessionSeq(seqKey, seq)
                     }
                 },
+                onSelfTouch = { seq, action ->
+                    withContext(Dispatchers.Main) {
+                        receiveSelfTouch(action)
+                        history.saveSessionSeq(seqKey, seq)
+                    }
+                },
             ) { seq, text ->
                 withContext(Dispatchers.Main) {
-                    entries += ChatEntry(kind = ChatEntry.Kind.CHARACTER, text = text, atMillis = System.currentTimeMillis())
+                    appendCharacterReply(text)
                     deliveredUpTo = entries.lastOrNull()?.id
                     history.saveSessionSeq(seqKey, seq)
                     persist()
@@ -117,6 +125,31 @@ class ChatController(
 
     /** Region names painted on the current photo; set by the touch page. Requests for other places are ignored. */
     var regions: List<String> = emptyList()
+
+    val selfTouches = mutableStateListOf<SelfTouch>()
+    private val seenSelfTouches = linkedSetOf<String>()
+
+    private val selfTouchReplyIds = linkedSetOf<String>()
+
+    fun isSelfTouchReply(id: String): Boolean = id in selfTouchReplyIds
+
+    private fun receiveSelfTouch(action: SelfTouch, replyId: String? = null) {
+        if (action.region !in regions) return
+        if (replyId != null) {
+            selfTouchReplyIds.add(replyId)
+            if (selfTouchReplyIds.size > 128) selfTouchReplyIds.remove(selfTouchReplyIds.first())
+        }
+        if (!seenSelfTouches.add(action.id)) return
+        if (seenSelfTouches.size > 128) seenSelfTouches.remove(seenSelfTouches.first())
+        selfTouches += action
+    }
+
+    private fun appendCharacterReply(raw: String) {
+        val (text, action) = extractSelfTouch(raw)
+        val reply = ChatEntry(kind = ChatEntry.Kind.CHARACTER, text = text, atMillis = System.currentTimeMillis())
+        action?.let { receiveSelfTouch(it, reply.id) }
+        if (text.isNotBlank()) entries += reply
+    }
 
     /** The character's open request, if any. */
     var touchRequest by mutableStateOf<TouchRequest?>(null)
@@ -177,8 +210,11 @@ class ChatController(
     }
 
     /** The offline demo asks now and then, so the window can be tried without any service. */
-    private fun maybeOfflineRequest() {
+    private fun maybeOfflineRequest(replyId: String) {
         offlineReplies++
+        if (offlineReplies % 4 == 2) regions.firstOrNull()?.let {
+            receiveSelfTouch(SelfTouch(it, SelfTouch.Action.PINCH, SelfTouch.Intensity.HEAVY, SelfTouch.Speed.SLOW), replyId)
+        }
         if (regions.isEmpty() || touchRequest != null || offlineReplies % 4 != 0) return
         val region = regions.random()
         val action = TouchRequest.Action.entries.random()
@@ -284,7 +320,7 @@ class ChatController(
                 withContext(Dispatchers.Main) {
                     when (notice) {
                         is BridgeNotice.Reply -> {
-                            entries += ChatEntry(kind = ChatEntry.Kind.CHARACTER, text = notice.text, atMillis = System.currentTimeMillis())
+                            appendCharacterReply(notice.text)
                             persist()
                         }
                         is BridgeNotice.Expired -> bridgeSeqs.entries.firstOrNull { it.value == notice.seq }?.key?.let { id ->
@@ -303,6 +339,9 @@ class ChatController(
     fun clear() {
         job?.cancel()
         entries.clear()
+        selfTouches.clear()
+        seenSelfTouches.clear()
+        selfTouchReplyIds.clear()
         touchRequest = null
         pendingFulfills = null
         deliveredUpTo = null
@@ -314,12 +353,14 @@ class ChatController(
         scope.launch(disk) { runCatching { history.save(snapshot) } }
     }
 
-    private fun connector(current: Settings): ChatConnector = when (current.mode) {
+    private fun connector(current: Settings, replyId: String): ChatConnector = when (current.mode) {
         ConnectionMode.OFFLINE -> offline
         ConnectionMode.OPENAI -> OpenAiConnector(current.openAiBaseUrl, current.openAiKey, current.openAiModel)
-        ConnectionMode.WEBHOOK -> CustomBackendConnector(current.backend) { request ->
-            scope.launch(Dispatchers.Main) { receiveTouchRequest(request) }
-        }
+        ConnectionMode.WEBHOOK -> CustomBackendConnector(
+            current.backend,
+            onTouchRequest = { request -> scope.launch(Dispatchers.Main) { receiveTouchRequest(request) } },
+            onSelfTouch = { action -> scope.launch(Dispatchers.Main) { receiveSelfTouch(action, replyId) } },
+        )
         // Sends go to the bridge instead (see dispatch).
         ConnectionMode.MCP -> offline
     }
@@ -371,13 +412,15 @@ class ChatController(
             if (next == null) entries.removeAt(index) else entries[index] = next
         }
         try {
-            val raw = connector(current).reply(request, turn) { delta -> update { it.copy(text = it.text + delta) } }
+            val raw = connector(current, reply.id).reply(request, turn) { delta -> update { it.copy(text = it.text + delta) } }
             if (turn.fulfillsRequestId == pendingFulfills) pendingFulfills = null
             // Services without tools ask for touches with a 【请求】 line.
-            val (text, asked) = if (current.mode == ConnectionMode.OPENAI) extractTouchRequest(raw) else raw to null
+            val (replyBody, selfTouch) = extractSelfTouch(raw)
+            val (text, asked) = if (current.mode == ConnectionMode.OPENAI) extractTouchRequest(replyBody) else replyBody to null
+            selfTouch?.let { receiveSelfTouch(it, reply.id) }
             update { if (text.isBlank()) null else it.copy(text = text, streaming = false) }
             asked?.let(::receiveTouchRequest)
-            if (current.mode == ConnectionMode.OFFLINE) maybeOfflineRequest()
+            if (current.mode == ConnectionMode.OFFLINE) maybeOfflineRequest(reply.id)
             deliveredUpTo = entries.lastOrNull { it.id == reply.id }?.id ?: sentUpTo
         } catch (error: CancellationException) {
             update { null }

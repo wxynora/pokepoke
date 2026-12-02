@@ -11,6 +11,7 @@ struct TouchSkinMark: Identifiable {
     let strength: CGFloat
     let born: Date
     let angle: Angle
+    var selfPinch = false
 }
 
 struct TouchParticle: Identifiable {
@@ -23,10 +24,10 @@ struct TouchParticle: Identifiable {
 
 private let skinLife: TimeInterval = 45
 
-func makeBlushMark(at point: CGPoint, bounds: Box, regions: [TouchRegion], strength: CGFloat) -> TouchSkinMark? {
+func makeBlushMark(at point: CGPoint, bounds: Box, regions: [TouchRegion], strength: CGFloat, selfPinch: Bool = false) -> TouchSkinMark? {
     let normalized = Point((Double(point.x) - bounds.left) / bounds.width, (Double(point.y) - bounds.top) / bounds.height).bounded
     guard regions.contains(where: { $0.shape.contains(normalized) }) else { return nil }
-    return TouchSkinMark(points: [CGPoint(x: CGFloat(normalized.x), y: CGFloat(normalized.y))], blush: true, strength: strength, born: Date(), angle: .degrees(Double.random(in: -25...25)))
+    return TouchSkinMark(points: [CGPoint(x: CGFloat(normalized.x), y: CGFloat(normalized.y))], blush: true, strength: strength, born: Date(), angle: .degrees(Double.random(in: -25...25)), selfPinch: selfPinch)
 }
 
 func makeWhipMark(path: [CGPoint], bounds: Box, regions: [TouchRegion], strength: CGFloat) -> TouchSkinMark? {
@@ -52,6 +53,23 @@ private func lashStreak(at hit: CGPoint, length: CGFloat, angle: Double) -> [CGP
         let t = CGFloat(index) / 10
         let curve = CGPoint(x: bend.x * 4 * t * (1 - t), y: bend.y * 4 * t * (1 - t))
         return CGPoint(x: start.x + (end.x - start.x) * t + curve.x, y: start.y + (end.y - start.y) * t + curve.y)
+    }
+}
+
+struct SelfTouchPlayback {
+    let region: TouchRegion
+    let anchor: CGPoint
+    let motion: SelfTouchMotion
+    let startedAt: Date
+
+    func render(image: UIImage, box: Box, size: CGSize) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
+            let pose = motion.sample(at: timeline.date.timeIntervalSince(startedAt))
+            let finger = CGPoint(x: anchor.x + CGFloat(pose.offset.x), y: anchor.y + CGFloat(pose.offset.y))
+            JellyImage(image: image, bounds: box, regions: [region], anchor: anchor, finger: finger,
+                       strength: CGFloat(pose.strength), squeeze: CGFloat(pose.squeeze), actionRadius: CGFloat(motion.radius))
+                .frame(width: size.width, height: size.height)
+        }
     }
 }
 
@@ -109,11 +127,12 @@ private func drawJelly(
     func displaced(_ point: CGPoint) -> CGPoint {
         let dx = point.x - anchor.x, dy = point.y - anchor.y
         let distance = hypot(dx, dy)
-        let radial = max(0, 1 - distance / radius)
+        guard distance < radius else { return point }
+        let radial = 1 - distance / radius
         let falloff = radial * radial * (3 - 2 * radial)
         let normalized = Point((Double(point.x) - bounds.left) / bounds.width, (Double(point.y) - bounds.top) / bounds.height)
         let inside = regions.contains(where: { $0.shape.contains(normalized) })
-        let weight = inside ? 1 : falloff * 0.18
+        let weight = inside ? 1 : falloff * (actionRadius == nil ? 0.18 : 0.05)
         return CGPoint(
             x: point.x + (finger.x - anchor.x) * falloff * weight * strength * 0.52 - dx * squeeze * falloff * weight * strength,
             y: point.y + (finger.y - anchor.y) * falloff * weight * strength * 0.52 - dy * squeeze * falloff * weight * strength
@@ -191,9 +210,16 @@ struct TouchEffectsOverlay: View {
             context.blendMode = .multiply
             if mark.blush, let p = mark.points.first {
                 let center = bounds.screenPoint(Point(Double(p.x), Double(p.y)))
-                let radius = CGFloat(17 + 5 * mark.strength)
+                let radius = mark.selfPinch ? 22 + 6 * mark.strength : 17 + 5 * mark.strength
                 let rect = CGRect(x: center.x - radius, y: center.y - radius * 0.75, width: radius * 2, height: radius * 1.5)
                 context.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [Color(red: 0.78, green: 0.12, blue: 0.25).opacity(Double(min(0.60, 0.42 * alpha * mark.strength))), Color.clear]), center: center, startRadius: 0, endRadius: radius))
+                if mark.selfPinch {
+                    context.blendMode = .normal
+                    let tint = Color(red: 0.79, green: 0.46, blue: 0.53).opacity(Double(0.18 * alpha * mark.strength))
+                    context.fill(Path(ellipseIn: rect), with: .radialGradient(
+                        Gradient(colors: [tint, .clear]), center: center, startRadius: 0, endRadius: radius
+                    ))
+                }
             } else {
                 var path = Path()
                 for (index, point) in mark.points.enumerated() {

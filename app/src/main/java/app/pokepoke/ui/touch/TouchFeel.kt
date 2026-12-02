@@ -12,6 +12,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.MotionEvent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.getValue
@@ -27,7 +28,12 @@ import app.pokepoke.core.Point
 import app.pokepoke.core.TouchGesture
 import app.pokepoke.core.TouchRegion
 import app.pokepoke.core.TouchTool
+import app.pokepoke.core.SelfTouch
+import androidx.compose.animation.core.tween
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.math.max
 import kotlin.math.min
 
@@ -49,6 +55,7 @@ class TouchHaptics(context: Context) {
         TouchTool.FEATHER -> play(longArrayOf(0, 6, 40, 6), intArrayOf(0, 30, 0, 24))
         TouchTool.SOFT_WHIP -> Unit   // the strike lands on release
         TouchTool.PINCH -> play(longArrayOf(0, 14), intArrayOf(0, 110))
+        TouchTool.LICK -> Unit
     }
 
     /** A feather brushing across the skin: tiny ticks as it travels. */
@@ -201,6 +208,43 @@ class TouchDeformation {
 
     suspend fun press() = strength.animateTo(1f, spring(dampingRatio = .8f, stiffness = Spring.StiffnessMedium))
 
+    suspend fun playSelfTouch(point: Offset, radiusPx: Float, action: SelfTouch, onContact: () -> Unit) {
+        val pinch = action.action == SelfTouch.Action.PINCH
+        val pressure = action.intensity.pressure
+        val pace = action.speed.pace
+        val range = radiusPx * (.92f + .08f * pressure)
+        // Keep the maximum compression below 1 so the mesh never turns inside out.
+        val baseSqueeze = (if (pinch) .59f else .17f) * pressure
+        strength.snapTo(0f)
+        begin(point, range, baseSqueeze)
+        try {
+            strength.animateTo(1f, tween(((if (pinch) 325 else 190) * pace).toInt()))
+            onContact()
+            val sweep = Animatable(0f)
+            sweep.animateTo(
+                1f,
+                tween(((if (pinch) 835 else 1_235) * pace).toInt(), easing = LinearEasing),
+            ) {
+                if (pinch) {
+                    val phase = (4 * PI * value).toFloat()
+                    val rub = Offset(sin(phase) * .13f, (1f - cos(phase)) * .07f) * (range * pressure)
+                    move(point + rub, baseSqueeze * (.89f + .11f * cos(phase)))
+                } else {
+                    move(point + strokeOffset(value, range, pressure))
+                }
+            }
+            strength.animateTo(0f, tween(((if (pinch) 495 else 345) * pace).toInt()))
+        } finally {
+            anchor = null
+        }
+    }
+
+    private fun strokeOffset(progress: Float, range: Float, pressure: Float): Offset {
+        val phase = (4 * PI * progress).toFloat()
+        val sweep = .28f + .31f * pressure
+        return Offset(sin(phase) * sweep, sin(phase * 2f) * .14f) * range
+    }
+
     /** A whip strike: an instant dent that wobbles back, quicker and crisper than a pinch release. */
     suspend fun strike(point: Offset, radiusPx: Float) {
         begin(point, radiusPx, .2f)
@@ -313,6 +357,7 @@ data class SkinMark(
     val bornAtMillis: Long,
     val angleDegrees: Float = 0f,
     val seed: Int = 0,
+    val selfPinch: Boolean = false,
 )
 
 const val SKIN_MARK_LIFE_MS = 45_000L
@@ -368,6 +413,7 @@ fun pinchBlushMark(
     regions: List<TouchRegion>,
     strength: Float,
     bornAtMillis: Long,
+    selfPinch: Boolean = false,
 ): SkinMark? {
     if (bounds.width <= 0f || bounds.height <= 0f) return null
     val normalized = Offset((hit.x - bounds.left) / bounds.width, (hit.y - bounds.top) / bounds.height)
@@ -381,6 +427,7 @@ fun pinchBlushMark(
         bornAtMillis = bornAtMillis,
         angleDegrees = angle,
         seed = seed,
+        selfPinch = selfPinch,
     )
 }
 
@@ -426,7 +473,7 @@ fun DrawScope.drawSkinMarks(marks: List<SkinMark>, bounds: Rect, nowMillis: Long
                 bounds.left + mark.points.first().x * bounds.width,
                 bounds.top + mark.points.first().y * bounds.height,
             )
-            val baseRadius = (15f + 4f * mark.strength) * unitPx
+            val baseRadius = (if (mark.selfPinch) 22f + 6f * mark.strength else 15f + 4f * mark.strength) * unitPx
             val shift = (2.6f * unitPx) * (if ((mark.seed and 1) == 0) 1f else -1f)
             val subCenter = center + Offset(shift, -shift * .55f)
             withTransform({
@@ -448,6 +495,19 @@ fun DrawScope.drawSkinMarks(marks: List<SkinMark>, bounds: Rect, nowMillis: Long
                     center = center,
                     blendMode = androidx.compose.ui.graphics.BlendMode.Multiply,
                 )
+                if (mark.selfPinch) {
+                    // A faint warm tint is still visible over dark fabric where Multiply has little contrast.
+                    val radius = baseRadius * 1.12f
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(Color(0xFFC97686).copy(alpha = .18f * mark.strength * factor), Color.Transparent),
+                            center,
+                            radius,
+                        ),
+                        radius,
+                        center,
+                    )
+                }
                 // Slightly offset fingertip pressure core for an organic, non-stamped blush.
                 drawCircle(
                     brush = Brush.radialGradient(

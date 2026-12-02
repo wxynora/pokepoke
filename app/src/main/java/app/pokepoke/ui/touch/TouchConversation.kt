@@ -49,7 +49,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -362,22 +361,31 @@ private val FrostFill = Color.Black.copy(alpha = .30f)
 private val FrostFillMine = Color.White.copy(alpha = .22f)
 private val FrostBorder = Color.White.copy(alpha = .38f)
 
-/** Rounded bubble whose tail hooks down from the bottom corner; body and tail are one outline so a hairline border draws cleanly. */
+/** The tapered tip drops below the rounded foot, within the bubble's side. */
 private class BubbleShape(private val tail: Boolean, private val mirrored: Boolean) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        fun Float.dp() = with(density) { this@dp.dp.toPx() }
+        val w = size.width
         val h = size.height
-        val r = 18f.dp().coerceAtMost(h / 2)
-        val body = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, h, CornerRadius(r, r))) }
-        if (!tail) return Outline.Generic(body)
-        fun Float.x() = if (mirrored) size.width - dp() else dp()
-        val hook = Path().apply {
-            moveTo(4f.x(), h - 10f.dp())
-            cubicTo(3f.x(), h - 2f.dp(), 1f.x(), h + 3f.dp(), (-1f).x(), h + 6f.dp())
-            cubicTo(4f.x(), h + 5.5f.dp(), 9f.x(), h + 3f.dp(), 12f.x(), h - 1f.dp())
+        val r = with(density) { 18.dp.toPx() }.coerceAtMost(minOf(w, h) / 2)
+        if (!tail) return Outline.Rounded(RoundRect(0f, 0f, w, h, CornerRadius(r)))
+        val depth = with(density) { 4.8.dp.toPx() }.coerceAtMost(r * .43f)
+        val foot = minOf(r * 1.17f, w - r)
+        val handle = r * .5523f
+        fun x(value: Float) = if (mirrored) w - value else value
+        return Outline.Generic(Path().apply {
+            moveTo(x(r), 0f)
+            cubicTo(x(r - handle), 0f, x(0f), r - handle, x(0f), r)
+            lineTo(x(0f), h - r)
+            cubicTo(x(0f), h - r + handle, x(r * .21f), h - r * .22f, x(r * .43f), h - r * .09f)
+            cubicTo(x(r * .49f), h + depth * .17f, x(r * .51f), h + depth * .57f, x(r * .55f), h + depth * .91f)
+            quadraticTo(x(r * .57f), h + depth * 1.05f, x(r * .63f), h + depth * .92f)
+            cubicTo(x(r * .74f), h + depth * .51f, x(r * .96f), h, x(foot), h)
+            lineTo(x(w - r), h)
+            cubicTo(x(w - r + handle), h, x(w), h - r + handle, x(w), h - r)
+            lineTo(x(w), r)
+            cubicTo(x(w), r - handle, x(w - r + handle), 0f, x(w - r), 0f)
             close()
-        }
-        return Outline.Generic(Path().apply { op(body, hook, PathOperation.Union) })
+        })
     }
 }
 

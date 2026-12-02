@@ -11,6 +11,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(classifyTouch(durationMillis: 400, reachMillimeters: 1), .hold)
     }
 
+    func testSelfTouchPlaybackMovesAndReleasesAtBothSpeeds() {
+        let stroke = SelfTouchMotion(SelfTouch(region: "左脸颊", action: .stroke))
+        XCTAssertEqual(SelfTouchMotion.presentationDelay, 0.24, accuracy: 0.001)
+        XCTAssertEqual(stroke.duration, 1.77, accuracy: 0.001)
+        XCTAssertEqual(stroke.sample(at: 0).strength, 0)
+        XCTAssertGreaterThan(stroke.sample(at: stroke.contactTime + 0.154).offset.x, 20)
+        XCTAssertLessThan(stroke.sample(at: stroke.contactTime + 0.463).offset.x, -20)
+        XCTAssertGreaterThan(stroke.sample(at: stroke.contactTime + 0.772).offset.x, 20)
+        XCTAssertEqual(stroke.sample(at: stroke.duration).strength, 0, accuracy: 0.001)
+
+        let pinch = SelfTouchMotion(SelfTouch(region: "左脸颊", action: .pinch, intensity: .heavy, speed: .slow))
+        XCTAssertLessThan(pinch.sample(at: pinch.contactTime).squeeze, 1)
+        let rub = pinch.sample(at: pinch.contactTime + 0.11)
+        XCTAssertGreaterThan(rub.offset.x, 0)
+        XCTAssertLessThan(rub.squeeze, pinch.sample(at: pinch.contactTime).squeeze)
+        XCTAssertEqual(pinch.sample(at: pinch.duration).strength, 0, accuracy: 0.001)
+        let fast = SelfTouchMotion(SelfTouch(region: "左脸颊", action: .pinch, speed: .fast))
+        XCTAssertLessThan(fast.duration, pinch.duration)
+    }
+
     func testRegionsAndHeat() {
         let regions = [
             TouchRegion(name: "脸", shape: .rectangle(Box(left: 0, top: 0, right: 0.5, bottom: 0.5))),

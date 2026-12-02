@@ -2,6 +2,7 @@ package app.pokepoke.connect
 
 import app.pokepoke.core.ChatConnector
 import app.pokepoke.core.ChatRequest
+import app.pokepoke.core.SelfTouch
 import app.pokepoke.core.TouchRequest
 import app.pokepoke.core.TurnItem
 import app.pokepoke.core.TurnPayload
@@ -58,6 +59,7 @@ class CustomBackendConnector(
     private val config: BackendConfig,
     /** A `touch_request` event: the character asking to be kissed or touched somewhere. Called off the main thread. */
     private val onTouchRequest: (TouchRequest) -> Unit = {},
+    private val onSelfTouch: (SelfTouch) -> Unit = {},
 ) : ChatConnector {
 
     override suspend fun reply(request: ChatRequest, turn: TurnPayload, onDelta: (String) -> Unit): String =
@@ -122,6 +124,7 @@ class CustomBackendConnector(
                 "final" -> final = event.text.orEmpty().also { if (text.isEmpty()) onDelta(it) }
                 "error" -> throw IOException(event.text ?: "后端返回错误")
                 "touch_request" -> event.request?.let(onTouchRequest)
+                "touch_self_action" -> event.selfTouch?.let(onSelfTouch)
                 "done" -> return@readSse false
             }
             true
@@ -157,6 +160,7 @@ class CustomBackendConnector(
                     "final" -> progress.final = next.text.orEmpty().also { if (progress.text.isEmpty()) onDelta(it) }
                     "error" -> { progress.failure = next.text ?: "后端返回错误"; progress.finished = true }
                     "touch_request" -> next.request?.let(onTouchRequest)
+                    "touch_self_action" -> next.selfTouch?.let(onSelfTouch)
                     "done" -> progress.finished = true
                 }
             }
@@ -365,6 +369,7 @@ class CustomBackendConnector(
     suspend fun followSession(
         afterSeq: Int,
         onTouchRequest: suspend (seq: Int, request: TouchRequest) -> Unit = { _, _ -> },
+        onSelfTouch: suspend (seq: Int, action: SelfTouch) -> Unit = { _, _ -> },
         onMessage: suspend (seq: Int, text: String) -> Unit,
     ) = withContext(Dispatchers.IO) {
         var last = afterSeq
@@ -381,6 +386,7 @@ class CustomBackendConnector(
                             last = event.seq
                             if (event.type == "message" || event.type == "final") event.text?.takeIf { it.isNotBlank() }?.let { onMessage(event.seq, it) }
                             if (event.type == "touch_request") event.request?.let { onTouchRequest(event.seq, it) }
+                            event.selfTouch?.let { onSelfTouch(event.seq, it) }
                         }
                         true
                     }
@@ -487,7 +493,10 @@ private suspend fun <T> OkHttpClient.stream(request: Request, block: suspend (Re
 
 /* ---------------------------------------------------------------- wire format */
 
-internal data class BackendEvent(val seq: Int, val type: String, val text: String?, val request: TouchRequest? = null)
+internal data class BackendEvent(
+    val seq: Int, val type: String, val text: String?, val request: TouchRequest? = null,
+    val selfTouch: SelfTouch? = null,
+)
 
 private fun parseJson(body: String): JSONObject =
     runCatching { JSONObject(body) }.getOrElse { throw IOException("返回的不是 JSON") }
@@ -501,7 +510,7 @@ internal fun parseEvent(data: String, eventName: String?): BackendEvent? {
 
 internal fun parseEvent(json: JSONObject, eventName: String?): BackendEvent? {
     val seq = json.optInt("seq", 0)
-    val type = json.optString("type").ifBlank { eventName.orEmpty() }.ifBlank {
+    val type = json.optString("type").ifBlank { json.optString("kind") }.ifBlank { eventName.orEmpty() }.ifBlank {
         when {
             json.has("delta") -> "delta"
             json.has("reply") -> "final"
@@ -511,6 +520,12 @@ internal fun parseEvent(json: JSONObject, eventName: String?): BackendEvent? {
     }.lowercase()
     if (type.isBlank()) return null
     if (type == "touch_request") return BackendEvent(seq, type, null, parseTouchRequest(json.optJSONObject("request") ?: json))
+    if (type == "touch_self_action") {
+        val row = json.optJSONObject("payload") ?: json
+        val action = SelfTouch.parse(row.optString("region"), row.optString("action"),
+            row.optString("intensity"), row.optString("speed"), row.optString("action_id"))
+        return BackendEvent(seq, type, null, selfTouch = action)
+    }
     val text = when (type) {
         "error" -> json.errorText() ?: json.optString("text").ifEmpty { null }
         "delta" -> json.optString("text").ifEmpty { json.optString("delta") }.ifEmpty { null }

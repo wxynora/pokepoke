@@ -22,6 +22,10 @@ enum Haptics {
         }
     }
 
+    static func selfTouch(pinch: Bool) {
+        impact(.soft, intensity: pinch ? 0.55 : 0.35)
+    }
+
     static func featherTick() { impact(.light, intensity: 0.25) }
 
     static func play(tool: TouchTool, gesture: TouchGesture) {

@@ -1,11 +1,20 @@
 package app.pokepoke.ui.touch
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.collect
+import app.pokepoke.core.SelfTouch
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.compose.BackHandler
@@ -79,6 +88,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -89,6 +99,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.pokepoke.ChatController
+import app.pokepoke.R
+import androidx.compose.ui.platform.LocalDensity
 import app.pokepoke.connect.BridgeState
 import app.pokepoke.core.Box as CoreBox
 import app.pokepoke.core.HeatMark
@@ -150,6 +162,7 @@ fun TouchPage(
     val scope = rememberCoroutineScope()
     val sensors = remember(context) { context.getSystemService(SensorManager::class.java) }
     val lightSensor = remember(sensors) { sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) }
+    val composeView = LocalView.current
     val haptics = remember(context) { TouchHaptics(context.applicationContext) }
     val sounds = remember(context) { TouchSounds(context.applicationContext) }
     DisposableEffect(sounds) { onDispose { sounds.release() } }
@@ -214,6 +227,18 @@ fun TouchPage(
     val contactMarks = remember { mutableListOf<HeatMark>() }
     val contactPaths = remember { mutableListOf<List<Offset>>() }
     val deformation = remember { TouchDeformation() }
+    val selfDeformation = remember(imageId) { TouchDeformation() }
+    var selfRegion by remember(imageId) { mutableStateOf<TouchRegion?>(null) }
+    var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
+    val wet = remember(imageId, surfaceSize) { TouchWetTrail() }
+    val wetMaterial = remember(context.resources) { BitmapFactory.decodeResource(context.resources, R.drawable.touch_wet_material) }
+    var wetPointer by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(wet, wet.visible) {
+        while (wet.visible) {
+            delay(wet.frameDelayMillis())
+            wet.tick(SystemClock.elapsedRealtime())
+        }
+    }
     LaunchedEffect(bitmap, regions) {
         val current = bitmap ?: return@LaunchedEffect
         withContext(Dispatchers.Default) { deformation.prepareMask(regions, current.width.toFloat(), current.height.toFloat()) }
@@ -221,6 +246,12 @@ fun TouchPage(
     // Red marks left by the whip and pinch: they bloom in, linger, then fade (only inside painted regions).
     val skinMarks = remember(imageId) { mutableStateListOf<SkinMark>() }
     var skinMarkNow by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    fun pushSkinMark(mark: SkinMark?) {
+        if (mark == null) return
+        skinMarkNow = mark.bornAtMillis
+        skinMarks.add(mark)
+        while (skinMarks.size > SKIN_MARK_MAX) skinMarks.removeAt(0)
+    }
     LaunchedEffect(skinMarks.size) {
         while (skinMarks.isNotEmpty()) {
             val blooming = skinMarks.any { skinMarkNow - it.bornAtMillis < SKIN_MARK_BLOOM_MS + 60L }
@@ -256,11 +287,15 @@ fun TouchPage(
     val latestReplyId = chat.entries.lastOrNull { it.kind == app.pokepoke.core.ChatEntry.Kind.CHARACTER }?.id
     // A reply restored from saved history doesn't open the conversation by itself, and isn't "unread".
     val restoredReplyId = remember { latestReplyId }
-    LaunchedEffect(latestReplyId) { if (latestReplyId != null && latestReplyId != restoredReplyId) talking = true }
+    LaunchedEffect(latestReplyId) {
+        if (latestReplyId != null && latestReplyId != restoredReplyId && selfRegion == null &&
+            !chat.isSelfTouchReply(latestReplyId)
+        ) talking = true
+    }
     var seenReplyId by remember { mutableStateOf(restoredReplyId) }
     if (reading && latestReplyId != seenReplyId) seenReplyId = latestReplyId
     val unreadReply = latestReplyId != null && latestReplyId != seenReplyId
-    val backgroundBlur by animateDpAsState(if (reading) 14.dp else 0.dp, tween(260), label = "touch-blur")
+    val backgroundBlur by animateDpAsState(if (reading && selfRegion == null) 14.dp else 0.dp, tween(if (selfRegion == null) 260 else 80), label = "touch-blur")
 
     fun clearBrush() {
         brushPointer = -1
@@ -309,6 +344,7 @@ fun TouchPage(
     }
 
     fun sendPending() {
+        if (selfRegion != null) return
         if (pending.isEmpty()) return
         chat.sendTouch(pending)
         pending = emptyList()
@@ -429,22 +465,76 @@ fun TouchPage(
     val regionNames = remember(regions) { regions.map { it.name }.distinct() }
     LaunchedEffect(regionNames) { chat.regions = regionNames }
 
+    val selfReady by rememberUpdatedState(mode == PanelMode.TOUCH && cropDraft == null && fingers.isEmpty() &&
+        deformation.anchor == null && !(chat.touchRequest?.let {
+            it.region in regionNames && (!chat.touchRequestSeen || chat.touchRequestMissed)
+        } ?: false))
+    val density = LocalDensity.current.density
+    LaunchedEffect(imageId, regions, bitmap, surfaceSize, density) {
+        val portrait = bitmap ?: return@LaunchedEffect
+        if (surfaceSize == IntSize.Zero) return@LaunchedEffect
+        val bounds = imageBounds(surfaceSize.width.toFloat(), surfaceSize.height.toFloat(), portrait)
+        val viewport = Rect(Offset.Zero, Size(surfaceSize.width.toFloat(), surfaceSize.height.toFloat()))
+        snapshotFlow { chat.selfTouches.firstOrNull().takeIf { selfReady } }.filterNotNull().collect { action ->
+            val region = regions.lastOrNull { it.name == action.region }
+            fun visiblePoint(point: Point): Offset? = bounds.denormalize(point.toOffset()).takeIf {
+                region?.shape?.contains(point) == true && viewport.contains(it)
+            }
+            val hit = when (val shape = region?.shape) {
+                is TouchShape.Rectangle -> {
+                    val visible = Rect(bounds.denormalize(Offset(shape.bounds.left, shape.bounds.top)),
+                        bounds.denormalize(Offset(shape.bounds.right, shape.bounds.bottom))).intersect(viewport)
+                    visible.takeUnless { it.isEmpty }?.center
+                }
+                is TouchShape.Paint -> visiblePoint(shape.labelPoint()) ?:
+                    shape.strokes.firstNotNullOfOrNull { stroke -> stroke.points.firstNotNullOfOrNull(::visiblePoint) }
+                null -> null
+            }
+            if (region == null || hit == null) {
+                chat.selfTouches.remove(action)
+                return@collect
+            }
+            selfRegion = region
+            talking = false
+            try {
+                val pinch = action.action == SelfTouch.Action.PINCH
+                val target = listOf(region)
+                withContext(Dispatchers.Default) { selfDeformation.prepareMask(target, bounds.width, bounds.height) }
+                delay(240L)
+                selfDeformation.playSelfTouch(hit, (if (pinch) 88f else 84f) * density, action) {
+                    composeView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (pinch) {
+                        pushSkinMark(pinchBlushMark(
+                            hit, bounds, target, .95f * action.intensity.pressure, SystemClock.elapsedRealtime(), selfPinch = true,
+                        ))
+                    }
+                }
+                chat.selfTouches.remove(action)
+            } finally {
+                selfRegion = null
+            }
+        }
+    }
     val stageBackdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize().background(Color(0xFF19121D))) {
         ProvideGlassBackdrop(stageBackdrop) {
         Box(
-            Modifier.fillMaxSize().layerBackdrop(stageBackdrop)
+            Modifier.fillMaxSize().onSizeChanged { surfaceSize = it }.layerBackdrop(stageBackdrop)
                 .background(Brush.radialGradient(listOf(Color(0xFF502D48), Color(0xFF19121D)))),
             contentAlignment = Alignment.Center,
         ) {
             val shownBitmap = bitmap
             if (image == null || shownBitmap == null) {
                 EmptyStage(names.character, onAdd = { mode = PanelMode.EDIT; pickImage.launch("image/*") })
-            } else if (deformation.anchor != null && mode == PanelMode.TOUCH) {
+            } else if ((deformation.anchor != null || selfDeformation.anchor != null) && mode == PanelMode.TOUCH) {
                 // Pinch & soft whip: drawn as a mesh so painted regions squeeze or wobble like jelly.
                 Canvas(Modifier.fillMaxSize().blur(backgroundBlur).semantics { contentDescription = names.character }) {
                     val bounds = imageBounds(size.width, size.height, shownBitmap)
-                    with(deformation) { drawDeformed(shownBitmap, bounds, regions, meshPaint) }
+                    if (deformation.anchor != null) {
+                        with(deformation) { drawDeformed(shownBitmap, bounds, regions, meshPaint) }
+                    } else {
+                        with(selfDeformation) { drawDeformed(shownBitmap, bounds, listOfNotNull(selfRegion), meshPaint) }
+                    }
                 }
             } else {
                 Image(image, names.character, Modifier.fillMaxSize().blur(backgroundBlur), contentScale = ContentScale.Crop)
@@ -453,6 +543,9 @@ fun TouchPage(
                 Canvas(Modifier.fillMaxSize().blur(backgroundBlur)) {
                     drawSkinMarks(skinMarks, imageBounds(size.width, size.height, shownBitmap), skinMarkNow, 1.dp.toPx())
                 }
+            }
+            if (mode == PanelMode.TOUCH && wet.visible && shownBitmap != null) {
+                Canvas(Modifier.fillMaxSize().blur(backgroundBlur)) { with(wet) { drawWetTrail(wetMaterial) } }
             }
             Canvas(Modifier.fillMaxSize()) {
                 val bounds = imageBounds(size.width, size.height, bitmap)
@@ -479,13 +572,13 @@ fun TouchPage(
                         if (brushPoints.isNotEmpty()) drawTouchStroke(TouchStroke(brushPoints.toList(), radius), bounds, EditTint)
                     }
                 }
-                fingers.forEach { point ->
+                fingers.takeUnless { contactTool == TouchTool.LICK }.orEmpty().forEach { point ->
                     val radius = 39.dp.toPx()
                     drawCircle(Brush.radialGradient(listOf(Pink.copy(alpha = .45f), Color.Transparent), point, radius), radius, point)
                     drawCircle(Pink.copy(alpha = .8f), 13.dp.toPx(), point, style = Stroke(1.dp.toPx()))
                     drawCircle(Color.White, 3.dp.toPx(), point)
                 }
-                lastRelease?.let { point ->
+                lastRelease?.takeUnless { contactTool == TouchTool.LICK }?.let { point ->
                     val progress = releaseGlow.value
                     if (progress < 1f) {
                         drawCircle(Pink.copy(alpha = (1f - progress) * .75f), (12f + 30f * progress).dp.toPx(), point, style = Stroke(1.5.dp.toPx()))
@@ -499,7 +592,7 @@ fun TouchPage(
                 modifier = Modifier.fillMaxSize(),
                 update = { view ->
                     view.setOnTouchListener { surface, event ->
-                        if (reading) return@setOnTouchListener true
+                        if (reading || selfRegion != null) return@setOnTouchListener true
                         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                             val origin = IntArray(2).also(surface::getLocationInWindow)
                             val at = Offset(origin[0] + event.x, origin[1] + event.y)
@@ -530,6 +623,10 @@ fun TouchPage(
                                     contactPaths.clear()
                                     contactTool = selectedTool
                                     pinchPair.reset()
+                                    if (contactTool == TouchTool.LICK) {
+                                        wetPointer = event.getPointerId(0)
+                                        wet.begin(event.point(0))
+                                    }
                                     featherLast = event.point(0)
                                     featherTravelMm = 0f
                                     if (contactTool == TouchTool.HAND) {
@@ -539,6 +636,22 @@ fun TouchPage(
                                     if (contactTool == TouchTool.PINCH) {
                                         deformation.begin(event.point(0), 72f * metrics.density, .26f)
                                         scope.launch { deformation.press() }
+                                    }
+                                }
+                                if (contactTool == TouchTool.LICK) {
+                                    val finger = event.findPointerIndex(wetPointer)
+                                    if (cancelled) {
+                                        wet.cancel()
+                                        wetPointer = -1
+                                    } else if (finger >= 0 && (action == MotionEvent.ACTION_MOVE || lifted && index == finger)) {
+                                        repeat(event.historySize) { i ->
+                                            wet.move(Offset(event.getHistoricalX(finger, i), event.getHistoricalY(finger, i)))
+                                        }
+                                        wet.move(event.point(finger))
+                                        if (lifted) {
+                                            wet.end(now)
+                                            wetPointer = -1
+                                        }
                                     }
                                 }
                                 if (contactTool == TouchTool.HAND) {
@@ -594,12 +707,6 @@ fun TouchPage(
                                     contactMarks += HeatMark(from, contactTool.name, gesture.name, System.currentTimeMillis())
                                 }
                                 if (finished) {
-                                    fun pushSkinMark(mark: SkinMark?) {
-                                        if (mark == null) return
-                                        skinMarkNow = mark.bornAtMillis
-                                        skinMarks.add(mark)
-                                        while (skinMarks.size > SKIN_MARK_MAX) skinMarks.removeAt(0)
-                                    }
                                     if (contactTool == TouchTool.PINCH) {
                                         val squeezeAt = pinchPair.startMidpoint
                                         if (!cancelled && pinchPair.squeezed && squeezeAt != null) {
@@ -730,9 +837,9 @@ fun TouchPage(
                     unreadReply = unreadReply,
                     onSettings = onOpenSettings,
                     onBack = goBack,
-                    onEdit = { mode = PanelMode.EDIT; talking = false },
+                    onEdit = { if (selfRegion == null) { mode = PanelMode.EDIT; talking = false } },
                     onDone = { resetRegionDraft(); mode = PanelMode.TOUCH },
-                    onTalk = { talking = true; fingers = emptyList() },
+                    onTalk = { if (selfRegion == null) { talking = true; fingers = emptyList() } },
                     bridgeState = if (mode == PanelMode.EDIT) null else chat.bridgeState,
                 )
             }
@@ -807,7 +914,7 @@ fun TouchPage(
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                GlassTextButton("清除", { pending = emptyList(); skinMarks.clear() })
+                                GlassTextButton("清除", { pending = emptyList(); skinMarks.clear(); wet.clear() })
                                 Box(contentAlignment = Alignment.Center) {
                                     StarBurstOverlay(sendBurst, Rose)
                                     GlassPill("发送", onClick = {
@@ -931,7 +1038,7 @@ fun TouchPage(
         }
         }
         val request = chat.touchRequest
-        val showRequest = request != null && mode == PanelMode.TOUCH && bitmap != null && request.region in regionNames &&
+        val showRequest = selfRegion == null && request != null && mode == PanelMode.TOUCH && bitmap != null && request.region in regionNames &&
             (!chat.touchRequestSeen || chat.touchRequestMissed)
         // The request belongs on the touch page: keep the conversation closed while it shows (a reply arriving with
         // the request would otherwise open it again).

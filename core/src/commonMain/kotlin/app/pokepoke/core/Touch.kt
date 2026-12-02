@@ -11,7 +11,7 @@ enum class TouchGesture {
 }
 
 enum class TouchTool(val label: String) {
-    HAND("手"), FEATHER("羽毛"), SOFT_WHIP("软鞭"), PINCH("捏"),
+    HAND("手"), FEATHER("羽毛"), SOFT_WHIP("软鞭"), PINCH("捏"), LICK("舔"),
 }
 
 /**
@@ -39,6 +39,13 @@ fun describeTouch(tool: TouchTool, gesture: TouchGesture, from: String?, to: Str
     return when (tool) {
         TouchTool.HAND -> hand()
         TouchTool.PINCH -> pinchText(gesture, from, actor, recipient)
+        TouchTool.LICK -> when {
+            gesture == TouchGesture.STROKE && from != null && to != null && from != to ->
+                "${actor}沿着${recipient}的${from}舔到${recipient}的${to}，留下一道水痕。"
+            gesture == TouchGesture.STROKE -> "${actor}舔过${place}，留下一道水痕。"
+            gesture == TouchGesture.HOLD -> "${actor}贴着${place}舔了舔。"
+            else -> "${actor}轻轻舔了一下${place}。"
+        }
         TouchTool.FEATHER -> when (gesture) {
             TouchGesture.TAP -> "${actor}用羽毛尖轻轻碰了一下${place}。"
             TouchGesture.HOLD -> "${actor}用羽毛尖贴着${place}停了一会儿。"

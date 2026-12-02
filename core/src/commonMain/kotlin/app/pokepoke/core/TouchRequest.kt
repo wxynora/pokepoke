@@ -79,4 +79,5 @@ fun touchRequestInstructions(names: Names, regions: List<String>): String =
     if (regions.isEmpty()) "" else """
         |照片上画好了这些部位：${regions.joinToString("、")}。
         |偶尔想让${names.user}亲你或摸你其中某个部位时，可以单独写一行：$TOUCH_REQUEST_PREFIX 亲亲|部位|对方没碰对时你说的话（亲亲也可以换成摸摸，部位只能从上面选）。这一行不会显示出来，一次最多一行，不要每次都求。
+        |想抚摸或捏自己的某个部位时，只在正文前单独写一行：${SELF_TOUCH_PREFIX}stroke|部位|medium|medium。动作可换 pinch，部位从上面选，力度可选 light / medium / heavy，速度可选 slow / medium / fast。每次最多一行，手机会播放动作。
         """.trimMargin()
