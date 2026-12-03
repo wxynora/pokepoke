@@ -14,12 +14,37 @@ on:
         description: "Build this existing tag and attach the IPA to its Release (e.g. v0.1.4). Leave empty to build the selected ref."
         required: false
         default: ""
+      release_source:
+        description: "Optional source commit when replacing assets in an existing Release"
+        required: false
+        default: ""
+      android_apk_commit:
+        description: "Optional commit containing a locally signed APK at the root"
+        required: false
+        default: ""
       use_intel:
         description: "Use an Intel macOS runner when Apple silicon runners are busy"
         type: boolean
         default: false
 
 jobs:
+  publish_android:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.android_apk_commit != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.android_apk_commit }}
+          persist-credentials: false
+      - name: Replace signed Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$TAG" "pokepoke-$TAG.apk" --clobber
+
   build:
     runs-on: ${{ inputs.use_intel && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
@@ -28,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          ref: ${{ inputs.release_source || (inputs.release_tag && format('refs/tags/{0}', inputs.release_tag)) || github.ref }}
       - name: Xcode version
         run: xcodebuild -version
       - name: Test PokepokeKit
@@ -68,9 +93,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ inputs.release_source }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
           ASSET="pokepoke-$TAG-ios-unsigned.ipa"
           cp ios/App/pokepoke-unsigned.ipa "$ASSET"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes ""
           gh release upload "$TAG" "$ASSET" --clobber
+          if [[ -n "$RELEASE_SOURCE" ]]; then
+            SOURCE=$(git rev-parse HEAD)
+            NOTES="$RUNNER_TEMP/pokepoke-release-notes.md"
+            gh release view "$TAG" --json body --jq '.body' > "$NOTES"
+            if ! grep -Fq "$SOURCE" "$NOTES"; then
+              printf '\n- 修复版：MCP 自摸指令会触发动作，参数不再显示成气泡。构建源码：[%s](https://github.com/%s/commit/%s)。\n' "${SOURCE:0:7}" "$GITHUB_REPOSITORY" "$SOURCE" >> "$NOTES"
+              gh release edit "$TAG" --notes-file "$NOTES"
+            fi
+          fi

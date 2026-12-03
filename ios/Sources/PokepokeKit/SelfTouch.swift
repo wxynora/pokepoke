@@ -115,23 +115,43 @@ func isSelfTouchLine(_ line: String) -> Bool {
     line.trimmingCharacters(in: .whitespaces).hasPrefix(selfTouchPrefix)
 }
 
-public func extractSelfTouch(_ reply: String) -> (String, SelfTouch?) {
+/// A complete, standalone machine command whose prefix is missing.
+func bareSelfTouchFields(_ line: String) -> (region: String, action: SelfTouch.Action, intensity: SelfTouch.Intensity, speed: SelfTouch.Speed)? {
+    let fields = line.split(omittingEmptySubsequences: false) { $0 == "|" || $0 == "｜" }
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+    guard fields.count == 4, !fields[1].isEmpty,
+          let action = SelfTouch.Action(rawValue: fields[0].lowercased()),
+          let intensity = SelfTouch.Intensity(rawValue: fields[2].lowercased()),
+          let speed = SelfTouch.Speed(rawValue: fields[3].trimmingCharacters(in: CharacterSet(charactersIn: "。.")).lowercased())
+    else { return nil }
+    return (fields[1], action, intensity, speed)
+}
+
+public func extractSelfTouch(_ reply: String, bridgeRegions: [String]? = nil) -> (String, SelfTouch?) {
     let lines = reply.components(separatedBy: .newlines)
-    var action: SelfTouch?
+    var taggedAction: SelfTouch?
+    var bridgeAction: SelfTouch?
     let kept = lines.filter { line in
-        guard isSelfTouchLine(line) else { return true }
-        if action == nil {
-            let body = line.trimmingCharacters(in: .whitespaces).dropFirst(selfTouchPrefix.count)
-            let fields = body.split(omittingEmptySubsequences: false) { $0 == "|" || $0 == "｜" }.map(String.init)
-            if fields.count >= 2 {
-                action = SelfTouch(
-                    region: fields[1], action: fields[0],
-                    intensity: fields.count > 2 ? fields[2] : nil,
-                    speed: fields.count > 3 ? fields[3] : nil
-                )
+        if isSelfTouchLine(line) {
+            if taggedAction == nil {
+                let body = line.trimmingCharacters(in: .whitespaces).dropFirst(selfTouchPrefix.count)
+                let fields = body.split(omittingEmptySubsequences: false) { $0 == "|" || $0 == "｜" }.map(String.init)
+                if fields.count >= 2 {
+                    taggedAction = SelfTouch(
+                        region: fields[1], action: fields[0],
+                        intensity: fields.count > 2 ? fields[2] : nil,
+                        speed: fields.count > 3 ? fields[3] : nil
+                    )
+                }
             }
+            return false
+        }
+        guard let bridgeRegions, let fields = bareSelfTouchFields(line) else { return true }
+        if bridgeAction == nil && bridgeRegions.contains(fields.region) {
+            bridgeAction = SelfTouch(region: fields.region, action: fields.action, intensity: fields.intensity, speed: fields.speed)
         }
         return false
     }
-    return (kept.count == lines.count ? reply : kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), action)
+    let text = kept.count == lines.count ? reply : kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    return (text, taggedAction ?? bridgeAction)
 }

@@ -123,7 +123,7 @@ fun TouchConversation(
                     ChatEntry.Kind.NOTICE -> add(ExchangeRow(entry.text, RowKind.NOTICE, entry.id, entry.id))
                     ChatEntry.Kind.ERROR -> add(ExchangeRow(entry.text, RowKind.ERROR, entry.id, entry.id))
                     ChatEntry.Kind.USER -> bubbleTexts(entry.text).forEachIndexed { i, t -> add(ExchangeRow(t, RowKind.MINE, "${entry.id}#$i", entry.id)) }
-                    ChatEntry.Kind.CHARACTER -> bubbleTexts(entry.text).forEachIndexed { i, t -> add(ExchangeRow(t, RowKind.BUBBLE, "${entry.id}#$i", entry.id)) }
+                    ChatEntry.Kind.CHARACTER -> bubbleTexts(entry.text, assistantReply = true).forEachIndexed { i, t -> add(ExchangeRow(t, RowKind.BUBBLE, "${entry.id}#$i", entry.id)) }
                 }
             }
         }

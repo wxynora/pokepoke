@@ -49,7 +49,7 @@ struct ConversationView: View {
 
     private func reveal() async {
         for entry in chat.entries where entry.kind == .character {
-            let lines = bubbleTexts(entry.text).count
+            let lines = bubbleTexts(entry.text, assistantReply: true).count
             if chat.restoredIds.contains(entry.id) { revealed[entry.id] = lines; continue }
             let target = entry.streaming ? max(0, lines - 1) : lines
             while (revealed[entry.id] ?? 0) < target {
@@ -92,7 +92,7 @@ struct ConversationView: View {
             case .user: return [Row(id: entry.id, entryID: entry.id, text: entry.text, side: .right)]
             case .error: return [Row(id: entry.id, entryID: entry.id, text: entry.text, side: .center, error: true)]
             case .character:
-                let lines = bubbleTexts(entry.text)
+                let lines = bubbleTexts(entry.text, assistantReply: true)
                 let count = min(lines.count, revealed[entry.id] ?? (chat.restoredIds.contains(entry.id) ? lines.count : 0))
                 return lines.prefix(count).enumerated().map { Row(id: "\(entry.id)#\($0.offset)", entryID: entry.id, text: $0.element, side: .left) }
             }

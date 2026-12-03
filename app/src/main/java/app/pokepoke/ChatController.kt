@@ -144,8 +144,8 @@ class ChatController(
         selfTouches += action
     }
 
-    private fun appendCharacterReply(raw: String) {
-        val (text, action) = extractSelfTouch(raw)
+    private fun appendCharacterReply(raw: String, fromBridge: Boolean = false) {
+        val (text, action) = extractSelfTouch(raw, bridgeRegions = regions.takeIf { fromBridge })
         val reply = ChatEntry(kind = ChatEntry.Kind.CHARACTER, text = text, atMillis = System.currentTimeMillis())
         action?.let { receiveSelfTouch(it, reply.id) }
         if (text.isNotBlank()) entries += reply
@@ -320,7 +320,7 @@ class ChatController(
                 withContext(Dispatchers.Main) {
                     when (notice) {
                         is BridgeNotice.Reply -> {
-                            appendCharacterReply(notice.text)
+                            appendCharacterReply(notice.text, fromBridge = true)
                             persist()
                         }
                         is BridgeNotice.Expired -> bridgeSeqs.entries.firstOrNull { it.value == notice.seq }?.key?.let { id ->

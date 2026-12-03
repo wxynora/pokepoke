@@ -180,8 +180,11 @@ public func buildTurns(_ entries: [ChatEntry], maxEntries: Int = 60, maxChars: I
 }
 
 /// Splits a reply into chat bubbles: one per non-empty line.
-public func bubbleTexts(_ text: String) -> [String] {
+public func bubbleTexts(_ text: String, assistantReply: Bool = false) -> [String] {
     text.split(separator: "\n", omittingEmptySubsequences: false)
         .map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty && !isTouchRequestLine($0) && !isSelfTouchLine($0) && !selfTouchPrefix.hasPrefix($0) }
+        .filter {
+            !$0.isEmpty && !isTouchRequestLine($0) && !isSelfTouchLine($0) &&
+                !selfTouchPrefix.hasPrefix($0) && (!assistantReply || bareSelfTouchFields($0) == nil)
+        }
 }

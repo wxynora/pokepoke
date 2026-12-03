@@ -11,6 +11,20 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(classifyTouch(durationMillis: 400, reachMillimeters: 1), .hold)
     }
 
+    func testBridgeSelfTouchWithoutPrefixExecutesAndStaysOutOfBubbles() {
+        let command = "stroke|左脸颊|medium|slow"
+        let (body, action) = extractSelfTouch("看这里。\n" + command, bridgeRegions: ["左脸颊"])
+        XCTAssertEqual(body, "看这里。")
+        XCTAssertEqual(action?.region, "左脸颊")
+        XCTAssertEqual(action?.action, .stroke)
+        XCTAssertEqual(action?.speed, .slow)
+        XCTAssertTrue(bubbleTexts(command, assistantReply: true).isEmpty)
+        XCTAssertEqual(bubbleTexts(command), [command])
+        XCTAssertNil(extractSelfTouch(command, bridgeRegions: ["手"]).1)
+        XCTAssertNil(extractSelfTouch(command).1)
+        XCTAssertEqual(extractSelfTouch("stroke|普通文字", bridgeRegions: []).0, "stroke|普通文字")
+    }
+
     func testSelfTouchPlaybackMovesAndReleasesAtBothSpeeds() {
         let stroke = SelfTouchMotion(SelfTouch(region: "左脸颊", action: .stroke))
         XCTAssertEqual(SelfTouchMotion.presentationDelay, 0.24, accuracy: 0.001)

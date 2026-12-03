@@ -46,7 +46,7 @@ public struct PokepokeView: View {
     }
 
     private var latestReplyID: String? {
-        chat.entries.last { $0.kind == .character && !bubbleTexts($0.text).isEmpty }?.id
+        chat.entries.last { $0.kind == .character && !bubbleTexts($0.text, assistantReply: true).isEmpty }?.id
     }
 
     private var regionNames: [String] {

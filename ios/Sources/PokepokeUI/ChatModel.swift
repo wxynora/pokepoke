@@ -136,8 +136,8 @@ public final class ChatModel: ObservableObject {
         selfTouches.removeAll { $0.id == action.id }
     }
 
-    private func appendCharacterReply(_ raw: String) {
-        let (text, action) = extractSelfTouch(raw)
+    private func appendCharacterReply(_ raw: String, fromBridge: Bool = false) {
+        let (text, action) = extractSelfTouch(raw, bridgeRegions: fromBridge ? regions : nil)
         if let action { receiveSelfTouch(action) }
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             entries.append(ChatEntry(kind: .character, text: text, atMillis: Self.now))
@@ -290,7 +290,7 @@ public final class ChatModel: ObservableObject {
                         guard let self else { return }
                         switch notice {
                         case .reply(_, let text):
-                            self.appendCharacterReply(text)
+                            self.appendCharacterReply(text, fromBridge: true)
                             self.persist()
                         case .expired(_, let seq):
                             if let id = self.bridgeSeqs.first(where: { $0.value == seq })?.key {

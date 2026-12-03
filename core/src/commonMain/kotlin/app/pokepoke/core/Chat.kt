@@ -148,5 +148,8 @@ fun buildTurns(entries: List<ChatEntry>, maxEntries: Int = 60, maxChars: Int = 1
 }
 
 /** Splits a reply into chat bubbles: one per non-empty line. */
-fun bubbleTexts(text: String): List<String> =
-    text.lines().map { it.trim() }.filter { it.isNotEmpty() && !isTouchRequestLine(it) && !isSelfTouchLine(it) && !SELF_TOUCH_PREFIX.startsWith(it) }
+fun bubbleTexts(text: String, assistantReply: Boolean = false): List<String> =
+    text.lines().map { it.trim() }.filter {
+        it.isNotEmpty() && !isTouchRequestLine(it) && !isSelfTouchLine(it) &&
+            !SELF_TOUCH_PREFIX.startsWith(it) && (!assistantReply || bareSelfTouchFields(it) == null)
+    }
